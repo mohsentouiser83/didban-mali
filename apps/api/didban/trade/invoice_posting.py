@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fixed_assets import purchases
 from didban.fx_rates.carrying import lock_invoices_book
 from didban.inventory import purchase_cost_reclassification, receipt_costs
 from didban.inventory.costing import PURCHASE_VAT_SOURCE
@@ -93,6 +94,7 @@ class _LineEvidence(TypedDict):
     quantity: str
     net_irr: str
     matches: list[_MatchEvidence]
+    asset_category_id: NotRequired[str]
 
 
 class _Operation(TypedDict):
@@ -108,6 +110,7 @@ class _Operation(TypedDict):
     payable_original_amount: NotRequired[str]
     purchase_costs: NotRequired[list[dict]]
     linked_cost_journals: NotRequired[list[dict]]
+    assets: NotRequired[dict[str, purchases.AssetDebit]]
 
 
 @dataclass(frozen=True)
@@ -175,18 +178,27 @@ class _InvoiceLine:
     matches: tuple[_MatchedLine, ...]
     allocations: tuple[Decimal, ...]
 
+    @property
+    def net(self) -> int:
+        if self.order_line.asset_category_id:
+            return int(self.line.quantity * self.line.unit_price_irr)
+        return sum(int(amount) for amount in self.allocations)
+
     def evidence(self) -> _LineEvidence:
-        return {
+        evidence: _LineEvidence = {
             "invoice_line_id": str(self.line.id),
             "item_name": self.order_line.item_name,
             "unit": self.order_line.unit,
             "quantity": money(self.line.quantity),
-            "net_irr": str(sum(int(amount) for amount in self.allocations)),
+            "net_irr": str(self.net),
             "matches": [
                 match.evidence(amount)
                 for match, amount in zip(self.matches, self.allocations, strict=True)
             ],
         }
+        if self.order_line.asset_category_id:
+            evidence["asset_category_id"] = str(self.order_line.asset_category_id)
+        return evidence
 
 
 @dataclass(frozen=True)
@@ -230,7 +242,7 @@ def _invoice_source(
         document_type="invoice",
         document_id=invoice_id,
     )
-    if not order.is_service:
+    if invoice.warehouse_id is not None:
         access.require("inventory", "view")
     return order, invoice
 
@@ -420,6 +432,9 @@ def _planned_lines(
     sources: list[tuple[_MatchedLine, ...]] = []
     inputs: list[InvoiceLineInput] = []
     for index, (line, order_line) in enumerate(evidence.lines):
+        if order_line.asset_category_id is not None:
+            sources.append(())
+            continue
         supplier_matches = _resolve_matches(
             evidence.matches.get(line.id, []),
             invoice,
@@ -449,12 +464,13 @@ def _planned_lines(
                 ),
             )
         )
-    allocations = calculate_invoice_allocations(inputs, movement="receipt")
+    allocations = iter(calculate_invoice_allocations(inputs, movement="receipt"))
     return tuple(
-        _InvoiceLine(line, order_line, line_matches, amounts)
-        for (line, order_line), line_matches, amounts in zip(
-            evidence.lines, sources, allocations, strict=True
+        _InvoiceLine(
+            line, order_line, line_matches,
+            () if order_line.asset_category_id else next(allocations),
         )
+        for (line, order_line), line_matches in zip(evidence.lines, sources, strict=True)
     )
 
 
@@ -533,12 +549,14 @@ def _account_mappings(
 
 
 def _journal_lines(
+    session: Session,
+    access: CompanyAccess,
     order: TradeOrder,
     lines: Sequence[_InvoiceLine],
     accounts: _Accounts,
     vat: invoice_vat.Vat,
     purchase_costs: tuple[receipt_costs.LayerCost, ...],
-) -> tuple[LineInput, ...]:
+) -> tuple[tuple[LineInput, ...], dict[str, purchases.AssetDebit]]:
     debit_values: dict[LedgerLeg, int] = defaultdict(int)
     for line in lines:
         for match, value in zip(line.matches, line.allocations, strict=True):
@@ -554,6 +572,11 @@ def _journal_lines(
         for key, value in debit_values.items()
         for entry in key.whole_rial_lines(value, "debit")
     ]
+    asset_entries, assets = purchases.debits(
+        session, access, order, [(line.line, line.order_line) for line in lines],
+        vat.evidence, first_position=len(result) + 1,
+    )
+    result.extend(asset_entries)
     if any(
         line.account_id in {key.account_id for key in (*debit_values, supplier_key)}
         for line in vat.lines
@@ -565,10 +588,11 @@ def _journal_lines(
         raise InvalidInputError("use separate purchase cost accounts", field_name="account_mapping")
     result.extend(vat.lines)
     result.extend(costs)
-    result.extend(supplier_key.whole_rial_lines(sum(debit_values.values()) + vat.total, "credit"))
+    payable_total = sum(line.net for line in lines) + vat.total
+    result.extend(supplier_key.whole_rial_lines(payable_total, "credit"))
     if len(result) > MAX_LINES:
         raise InvalidInputError("invoice requires too many journal lines", field_name="lines")
-    return tuple(result)
+    return tuple(result), assets
 
 
 def _evidence(record: journals.JournalRecord) -> _Operation:
@@ -807,8 +831,6 @@ def _capitalized_vat_costs(
 ) -> tuple[receipt_costs.LayerCost, ...]:
     if not vat.get("capitalized"):
         return ()
-    access.require("inventory", "view")
-    access.require("inventory", "approve" if approving else "create")
     access.require("tax", "approve" if approving else "view")
     taxes = {
         row["invoice_line_id"]: int(row["amount_irr"])
@@ -818,7 +840,7 @@ def _capitalized_vat_costs(
     shares: dict[uuid.UUID, int] = defaultdict(int)
     for line in lines:
         tax = taxes.get(line["invoice_line_id"], 0)
-        if tax:
+        if tax and line["matches"]:
             matches = sorted(line["matches"], key=lambda match: match["receipt_line_id"])
             allocated = receipt_costs.apportioned(
                 tax,
@@ -826,6 +848,10 @@ def _capitalized_vat_costs(
             )
             for match, amount in zip(matches, allocated, strict=True):
                 shares[uuid.UUID(match["receipt_line_id"])] += amount
+    if not shares:
+        return ()
+    access.require("inventory", "view")
+    access.require("inventory", "approve" if approving else "create")
     return receipt_costs.plan(
         session,
         access,
@@ -1258,6 +1284,7 @@ def prepare(
     payable = sum(net.values()) + vat.total
     if payable > _MAX_PAYABLE_RIAL:
         raise InvalidInputError("invoice exceeds the payable amount limit", field_name="lines")
+    entries, assets = _journal_lines(session, access, order, lines, accounts, vat, costs)
     record = journals.prepare_purchase_invoice(
         session,
         access,
@@ -1267,7 +1294,7 @@ def prepare(
             invoice.document_date,
             invoice.branch_id,
             f"فاکتور خرید {reference}",
-            _journal_lines(order, lines, accounts, vat, costs),
+            entries,
         ),
         operation={
             "policy": {
@@ -1286,6 +1313,7 @@ def prepare(
             "vat_basis": basis,
             "due_date": review.due_date.isoformat() if review.due_date is not None else None,
             "account_mappings": accounts.evidence(),
+            **({"assets": assets} if assets else {}),
             "payable_irr": str(payable),
             "lines": line_evidence,
         },
@@ -1419,6 +1447,10 @@ def post(
         {line["invoice_line_id"]: int(line["net_irr"]) for line in line_evidence},
     )
     _record_payable(session, order, invoice, posted.id, evidence)
+    purchases.create_units(
+        session, access, order, posted, invoice, [(line.line, line.order_line) for line in lines],
+        evidence.get("assets", {}), evidence.get("vat", {}),
+    )
     purchase_cost_reclassification.post(session, access, invoice.id, related)
     if costs:
         receipt_costs.apply(

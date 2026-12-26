@@ -18,7 +18,9 @@ function lineErrors(line: Line, accounts: ChartAccount[]) {
   const prefix = `lines.${line.key}`;
   const account = accounts.find(({ id }) => id === line.account_id);
   if (!line.account_id) errors[`${prefix}.account_id`] = 'حساب معین را انتخاب کنید.';
-  if (!journalAmountIsValid(line.amount, line.unit)) {
+  if (!line.amount) {
+    errors[`${prefix}.amount`] = 'مبلغ را در یکی از دو ستون بدهکار یا بستانکار وارد کنید.';
+  } else if (!journalAmountIsValid(line.amount, line.unit)) {
     errors[`${prefix}.amount`] = line.unit === 'toman'
       ? 'مبلغ مثبت تومانی با حداکثر یک رقم اعشار وارد کنید.'
       : 'مبلغ مثبت ریالی را بدون اعشار وارد کنید.';
@@ -68,15 +70,21 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
   }
 
   function removeLine(key: number) {
+    form.clearFieldErrors(['lines', ...Object.keys(form.fieldErrors).filter(field => field.startsWith(`lines.${key}.`))]);
     const index = lines.findIndex((line) => line.key === key);
     const neighbor = lines[index + 1] ?? lines[index - 1];
     setLines((current) => current.filter((line) => line.key !== key));
     window.setTimeout(() => (neighbor
       ? document.getElementById(`journal-lines.${neighbor.key}.account_id`)
-      : document.getElementById('journal-add-line'))?.focus(), 0);
+      : document.getElementById('journal-lines-add'))?.focus(), 0);
   }
 
   function changeLine(key: number, changes: Partial<Line>) {
+    const fields = Object.keys(changes).map(field => `lines.${key}.${field}`);
+    if ('amount' in changes || 'unit' in changes || 'side' in changes) {
+      fields.push('lines', `lines.${key}.amount`);
+    }
+    form.clearFieldErrors(fields);
     setLines((current) => current.map((line) => line.key === key ? { ...line, ...changes } : line));
   }
 
@@ -98,6 +106,9 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
     const activeLines = !correction || withReplacement ? lines : [];
     for (const line of activeLines) {
       Object.assign(errors, lineErrors(line, accounts));
+    }
+    if (!correction && kind !== 'opening' && !Object.keys(errors).length && totals.difference !== '0') {
+      errors.lines = 'برای ذخیرهٔ پیش‌نویس، جمع بدهکار و بستانکار باید برابر باشد.';
     }
     if (!documentDate || Object.keys(errors).length) {
       form.reject(errors);

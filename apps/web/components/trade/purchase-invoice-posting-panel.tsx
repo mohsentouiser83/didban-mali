@@ -12,15 +12,17 @@ type Props = { scope: TradePostingScope; invoice: TradeDocument; listPage: numbe
 
 export function PurchaseInvoicePostingPanel(props: Props) {
   const { can, company } = useCompany();
-  if (company.profile !== 'commercial' || !can('journals', 'view') || !can('inventory', 'view')) return null;
+  if (company.profile !== 'commercial' || !can('journals', 'view') || (props.invoice.warehouse_id && !can('inventory', 'view'))) return null;
   return <PurchaseInvoicePostingContent {...props} />;
 }
 
 function PurchaseInvoicePostingContent({ scope, invoice, listPage, onPosted }: Props) {
   const { can } = useCompany();
   const resource = usePurchaseInvoicePosting(scope, invoice.id);
-  const canPrepare = can('purchasing', 'create') && can('journals', 'create') && (!resource.data || can('journals', 'edit'));
-  const canPost = can('purchasing', 'approve') && can('journals', 'approve') && can('journals', 'post');
+  const assetAccess = !invoice.lines.some(line => line.asset_category_id)
+    || (can('asset_categories', 'view') && can('chart_of_accounts', 'view'));
+  const canPrepare = assetAccess && can('purchasing', 'create') && can('journals', 'create') && (!resource.data || can('journals', 'edit'));
+  const canPost = assetAccess && can('purchasing', 'approve') && can('journals', 'approve') && can('journals', 'post');
 
   return (
     <DocumentPostingPanel companyId={scope.companyId} orderId={scope.orderId} kind="purchase" document={invoice} resource={resource} label="فاکتور خرید"

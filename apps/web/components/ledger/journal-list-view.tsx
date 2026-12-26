@@ -1,5 +1,9 @@
 'use client';
 
+import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
+import { FilesIcon } from '@phosphor-icons/react/dist/csr/Files';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
 import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import Link from 'next/link';
@@ -90,6 +94,13 @@ function JournalList({ year, periodLoading, initial }: {
         ) : null}
         <Table stickyFirstColumn className="max-md:[&_tr>:first-child]:static"
           caption="شماره، تاریخ، تفصیلی، مبلغ و وضعیت اسناد حسابداری"
+          statistics={{ page: true, loading: periodLoading || result.loading || searchText.trim() !== search,
+            error: result.error, metrics: [
+              { label: 'تعداد اسناد', kind: 'count', icon: FilesIcon },
+              { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },
+              { label: 'ثبت قطعی', kind: 'count', icon: SealCheckIcon, group: 'posted' },
+              { label: 'جمع بدهکار اسناد قطعی', kind: 'sum', icon: CoinsIcon, group: 'posted' },
+            ] }}
           serverSearch={{ value: searchText, onChange: setSearchText }}
           serverFilters={{
             3: {
@@ -110,7 +121,7 @@ function JournalList({ year, periodLoading, initial }: {
             <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH type="text">تفصیلی</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {(rows ?? []).map((row) => (
-                <TR key={row.id} detail={`${path}/${row.id}`}>
+                <TR key={row.id} statistics={{ groups: [row.status], amountIrr: row.total_debit_irr }} detail={`${path}/${row.id}`}>
                   <TD><Link className="inline-flex min-h-11 items-center whitespace-nowrap font-medium text-primary hover:underline"
                     href={`${path}/${row.id}`}><bdi dir="ltr">{row.number ?? row.provisional_number}</bdi></Link></TD>
                   <TD className="whitespace-nowrap">{formatDate(row.document_date)}</TD>

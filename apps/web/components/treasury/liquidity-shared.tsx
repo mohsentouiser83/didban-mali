@@ -1,5 +1,9 @@
 import { formatOrderAmount } from '@/lib/trade-orders';
-import { Panel } from '@/components/ui/panel';
+import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
+import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
+import { LockIcon } from '@phosphor-icons/react/dist/csr/Lock';
+import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
+import { MetricCard, MetricGrid } from '@/components/ui/metric-card';
 import type { CashPosition } from '@/lib/api/liquidity';
 
 const labels: Record<string,string> = {
@@ -21,10 +25,12 @@ export const liquidityLabel = (value:string) => labels[value] ?? value;
 export const money = (value:string|null|undefined) => value == null ? 'نامشخص' : formatOrderAmount(value);
 export const liquidityModules = ['treasury','reports','reconciliation','bank_accounts','cashboxes'];
 export function CashSummary({ position }: { position: CashPosition }) {
-  return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-    {[['وجه قابل استفاده',position.usable_irr],['مانده بانک',position.bank_irr],['مانده صندوق',position.cash_irr],['وجه مسدود',position.restricted_irr]].map(([label,value])=>
-      <Panel key={label} className="grid gap-2"><p className="text-sm text-muted">{label}</p><p className="text-xl font-medium tabular-nums">{money(value)}</p></Panel>)}
-  </div>;
+  return <MetricGrid>
+    <MetricCard label="وجه قابل استفاده" icon={WalletIcon}>{money(position.usable_irr)}</MetricCard>
+    <MetricCard label="مانده بانک" icon={BankIcon}>{money(position.bank_irr)}</MetricCard>
+    <MetricCard label="مانده صندوق" icon={CashRegisterIcon}>{money(position.cash_irr)}</MetricCard>
+    <MetricCard label="وجه مسدود" icon={LockIcon}>{money(position.restricted_irr)}</MetricCard>
+  </MetricGrid>;
 }
 export function Coverage({ limits }: { limits: string[] }) {
   if (!limits.length) return null;

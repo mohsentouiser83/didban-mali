@@ -16,10 +16,13 @@ import { PushPinIcon } from '@phosphor-icons/react/dist/csr/PushPin';
 import { XIcon } from '@phosphor-icons/react/dist/csr/X';
 import { cloneElement, useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes, type PointerEvent as ReactPointerEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { rowNumber } from '@/lib/assistant-commands';
+import { useLiveForm } from '@/hooks/use-live-form';
 import { useOptionalCompany } from '@/components/workspace/company-access-provider';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from './button';
 import { EmptyState } from './states';
+import { ListStatistics, type RowStatistics } from './list-statistics';
 import { AmountField } from './amount-field';
 import { journalDateToIso } from '@/lib/journal-format';
 import { toPersianDigits } from '@/lib/format';
@@ -37,6 +40,8 @@ type View = { hidden: number[]; pinned: number[]; order: number[]; widths: Recor
 const initialView: View = { hidden: [], pinned: [], order: [], widths: {}, sort: null };
 
 type TableProps = {
+  statistics?: ListStatistics;
+  assistantRows?: boolean;
   treeExpansion?: { open: Set<string>; onChange: (open: Set<string>) => void };
   caption: string; children: ReactNode; className?: string; stickyFirstColumn?: boolean; actions?: ReactNode; interactive?: boolean; searchScope?: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree?: boolean; fixedColumns?: boolean;
 };
@@ -46,7 +51,7 @@ export function Table(props: TableProps) {
   return scope ? <TableContent {...props}/> : <TableToolbarScope><TableContent {...props}/></TableToolbarScope>;
 }
 
-function TableContent({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false, fixedColumns = false, treeExpansion }: TableProps) {
+function TableContent({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false, fixedColumns = false, treeExpansion, assistantRows, statistics }: TableProps) {
   const exchangeScope = useTableExchangeScope();
   const sections = elements(children);
   const head = sections.find(section => section.type === THead || section.type === 'thead');
@@ -65,10 +70,12 @@ function TableContent({ caption, children, className, stickyFirstColumn = false,
     </div>
     {body && rows.length === 0 && (emptyContent ?? <EmptyState title="ردیفی ثبت نشده است" />)}
   </div>;
-  return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} tree={tree} fixedColumns={fixedColumns} treeExpansion={treeExpansion} />;
+  return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} tree={tree} fixedColumns={fixedColumns} treeExpansion={treeExpansion} assistantRows={assistantRows} statistics={statistics} />;
 }
 
-function InteractiveTable({ caption, head, body, headers, rows, className, stickyFirstColumn, actions, searchScope, serverSearch, serverFilters, emptyContent, tree, fixedColumns, treeExpansion }: {
+function InteractiveTable({ caption, head, body, headers, rows, className, stickyFirstColumn, actions, searchScope, serverSearch, serverFilters, emptyContent, tree, fixedColumns, treeExpansion, assistantRows, statistics }: {
+  statistics?: ListStatistics;
+  assistantRows?: boolean;
   treeExpansion?: TableProps['treeExpansion'];
   caption: string; head: ReturnType<typeof elements>[number]; body: ReturnType<typeof elements>[number]; headers: ReturnType<typeof elements>; rows: ReturnType<typeof elements>; className?: string; stickyFirstColumn: boolean; actions?: ReactNode; searchScope: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree: boolean; fixedColumns: boolean;
 }) {
@@ -203,6 +210,17 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
   const currentPage = Math.min(page, pageCount - 1);
   const sorted = sortRows(filtered);
   const displayedRows: TreeRow[] = tree ? branchRows(null) : paginated ? sorted.slice(currentPage * pageSize, (currentPage + 1) * pageSize) : sorted;
+  useLiveForm(!!assistantRows, false, command => {
+    const match = /^(?:ردیف )?(\d+|اول|دوم|سوم|چهارم|پنجم)(?:ی)? (?:رو |را )?باز کن$/.exec(command);
+    if (!match) return;
+    const index = rowNumber(match[1]) - 1;
+    const target = displayedRows[index]?.row.props.detail;
+    if (!target) return { text: 'این ردیف در صفحهٔ فعلی جزئیات قابل مشاهده ندارد.' };
+    const text = caption + ' · ردیف ' + toPersianDigits(String(index + 1));
+    if (typeof target === 'string') return { text, href: target };
+    target();
+    return { text };
+  });
   useEffect(() => {
     const container = root.current;
     if (!container) return;
@@ -239,6 +257,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
   const serverControl = selectedColumn ? serverFilters?.[selectedColumn.index] : undefined;
   const searchLabel = serverSearch || searchScope === 'all' ? 'جست‌وجو در جدول' : 'جست‌وجو در ردیف‌های نمایش‌داده‌شده';
   return <div ref={root} className={cn('min-w-0 rounded-panel border border-border bg-surface', expanded && 'fixed inset-0 z-30 flex flex-col overflow-y-auto rounded-none p-3 sm:p-5', className)}>
+    {statistics && <ListStatistics statistics={statistics} rows={filtered.map(({ row }) => row.props.statistics ?? {})} />}
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-4">
       <div className="w-full sm:w-96"><SearchInput label={searchLabel} placeholder="جست‌وجو در جدول" value={search} onChange={event => setSearch(event.target.value)} className="border border-border bg-surface" /></div>
       <TableToolGroup>
@@ -378,12 +397,15 @@ export function TH({ className, type, ...props }: ThHTMLAttributes<HTMLTableCell
 const rowControls = 'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="checkbox"], [role="menuitem"], [contenteditable], [data-row-control]';
 
 type RowProps = HTMLAttributes<HTMLTableRowElement> & {
+  statistics?: RowStatistics;
   treeNode?: TableTreeNode;
   hoverable?: boolean;
   detail?: string | (() => void);
 };
 
 export function TR({ className, treeNode, detail, hoverable = true, onClick, ...props }: RowProps) {
+  // Statistical inputs stay on the React row and must never reach the DOM.
+  delete props.statistics;
   const router = useRouter();
 
   function openDetail(event: React.MouseEvent<HTMLTableRowElement>) {

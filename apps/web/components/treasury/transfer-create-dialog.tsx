@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { DocumentEntryFields } from '@/components/ui/document-entry';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { useToast } from '@/components/ui/toast';
@@ -16,6 +17,7 @@ import { masterApi } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
 import { treasuryApi, type TreasuryTransfer } from '@/lib/api/treasury';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
+import { positiveRials } from '@/lib/settlement-amounts';
 
 import { BankFeeField, bankFeeError } from './bank-fee-field';
 
@@ -29,8 +31,11 @@ export function TransferCreateDialog({ original, onClose, onCreated }: TransferP
   const draft = useTransferDraft({ original, onCreated });
   return <Dialog open title={original ? 'ثبت انتقال جایگزین' : 'ثبت انتقال وجه'} placement="end"
     onClose={() => { if (!draft.busy) onClose(); }}
-    footer={<><Button variant="secondary" disabled={draft.busy} onClick={onClose}>انصراف</Button>{draft.submitButton}</>}>
-    {draft.fields}
+    footer={<><Button variant="cancel" disabled={draft.busy} onClick={onClose}>انصراف</Button>{draft.submitButton}</>}>
+    <div className="grid gap-3 @container">
+      {draft.headerFields}
+      {draft.fields}
+    </div>
   </Dialog>;
 }
 
@@ -60,10 +65,11 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
 
   const instruments = [...(cash.data ?? []), ...(banks.data ?? [])]
     .filter((row) => row.is_active && row.currency_code === 'IRR' && (!row.branch_id || row.branch_id === branch));
+  const branchRequired = access?.branch_scope === 'selected';
   const showFee = instruments.some(row => row.id === sourceId && row.kind === 'bank_account');
   const options = instruments.map((row) => ({ value: row.id, label: `${row.kind === 'cash_box' ? 'صندوق' : 'بانک'} · ${row.name}` }));
   const branchOptions = [
-    { value: '', label: 'شعبه مرکزی' },
+    ...(!branchRequired ? [{ value: '', label: 'شعبه مرکزی' }] : []),
     ...(branches.data ?? []).filter((row) => row.is_active && (access?.branch_scope !== 'selected' || access.branch_ids.includes(row.id)))
       .map((row) => ({ value: row.id, label: row.name })),
   ];
@@ -76,9 +82,10 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
     const destination = instruments.find((row) => row.id === destinationId);
     const errors: Record<string, string> = {};
     if (!iso) errors.transfer_date = 'تاریخ معتبر وارد کنید.';
+    if (branchRequired && !branch) errors.branch_id = 'شعبه را انتخاب کنید.';
     if (!source) errors.source_id = 'مبدأ را انتخاب کنید.';
     if (!destination || sourceId === destinationId) errors.destination_id = 'مقصد متفاوتی انتخاب کنید.';
-    if (!/^\d{1,24}$/.test(amount) || !/[1-9]/.test(amount)) errors.amount_irr = 'مبلغ مثبت و صحیح به ریال وارد کنید.';
+    if (!positiveRials(amount)) errors.amount_irr = 'مبلغ مثبت و صحیح به ریال وارد کنید.';
     const feeError = showFee && bankFeeError(amount, fee, 'transfer');
     if (feeError) errors.bank_fee_irr = feeError;
     if (!reference.trim()) errors.reference = 'مرجع انتقال را وارد کنید.';
@@ -98,25 +105,31 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
   }
 
   return {
-    busy,
+    busy, save, amountIrr: positiveRials(amount) ? amount : null, unavailable: loading || Boolean(loadError),
     submitButton: <Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button>,
-    fields: <div className="grid gap-4">
-      <TextField id="transfer-create-transfer_date" label="تاریخ انتقال (شمسی)" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.transfer_date} />
-      {can('branches', 'view') && <SelectField id="transfer-create-branch_id" label="شعبه" value={branch} disabled={Boolean(original)}
+    headerFields: <DocumentEntryFields>
+      <TextField id="transfer-create-transfer_date" label="تاریخ انتقال" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.transfer_date} />
+      {can('branches', 'view') && <SelectField id="transfer-create-branch_id" label="شعبه" required={branchRequired} placeholder="انتخاب شعبه" value={branch} disabled={Boolean(original)}
         options={branchOptions} onChange={(event) => { setBranch(event.target.value); setSourceId(''); setDestinationId(''); }} error={fieldErrors.branch_id} />}
-      <SelectField id="transfer-create-source_id" label="مبدأ وجه" required placeholder="انتخاب بانک یا صندوق" value={sourceId}
-        options={options} onChange={(event) => { setSourceId(event.target.value); if (event.target.value === destinationId) setDestinationId(''); }} error={fieldErrors.source_id} />
-      <SelectField id="transfer-create-destination_id" label="مقصد وجه" required placeholder="انتخاب بانک یا صندوق" value={destinationId}
-        options={options} onChange={(event) => { setDestinationId(event.target.value); if (event.target.value === sourceId) setSourceId(''); }} error={fieldErrors.destination_id} />
+      <TextField id="transfer-create-reference" label="مرجع انتقال" required maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} error={fieldErrors.reference} />
+    </DocumentEntryFields>,
+    fields: <div className="grid gap-3">
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+        <SelectField id="transfer-create-source_id" label="مبدأ وجه" required placeholder="انتخاب بانک یا صندوق" value={sourceId}
+          options={options.filter(row => row.value !== destinationId)} onChange={(event) => setSourceId(event.target.value)} error={fieldErrors.source_id} />
+        <SelectField id="transfer-create-destination_id" label="مقصد وجه" required placeholder="انتخاب بانک یا صندوق" value={destinationId}
+          options={options.filter(row => row.value !== sourceId)} onChange={(event) => setDestinationId(event.target.value)} error={fieldErrors.destination_id} />
+      </div>
       {!loading && !loadError && instruments.length < 2 && <div className="flex flex-col items-start gap-2 rounded-control bg-canvas p-3 text-sm">
         برای ثبت انتقال، دو حساب یا صندوق ریالی فعال لازم است.
         <div className="flex flex-wrap gap-2">{can('bank_accounts', 'create') && <ButtonLink href={`/companies/${id}/settings/master-data/bank_account`}>حساب‌های بانکی</ButtonLink>}
           {can('cashboxes', 'create') && <ButtonLink href={`/companies/${id}/settings/master-data/cash_box`}>صندوق‌ها</ButtonLink>}</div>
       </div>}
-      <AmountField id="transfer-create-amount_irr" label="مبلغ انتقال (ریال)" required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr} />
-      {showFee && <BankFeeField id="transfer-create-bank_fee_irr" amount={amount} fee={fee}
-        direction="transfer" onChange={setFee} error={fieldErrors.bank_fee_irr} />}
-      <TextField id="transfer-create-reference" label="مرجع انتقال" required maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} error={fieldErrors.reference} />
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+        <AmountField id="transfer-create-amount_irr" label="مبلغ انتقال (ریال)" required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr} />
+        {showFee && <BankFeeField id="transfer-create-bank_fee_irr" amount={amount} fee={fee}
+          direction="transfer" onChange={setFee} error={fieldErrors.bank_fee_irr} />}
+      </div>
       {Boolean(loadError) && <FormMessage>{errorMessage(loadError)}</FormMessage>}
       <FormMessage>{formError}</FormMessage>
     </div>,

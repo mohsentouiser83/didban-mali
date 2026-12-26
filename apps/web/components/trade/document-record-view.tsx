@@ -18,6 +18,7 @@ import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
+import { useLiveForm } from '@/hooks/use-live-form';
 import { useTradeDocument, useTradeDocumentAccess } from '@/hooks/use-trade-documents';
 import { useTradeOrder } from '@/hooks/use-trade-orders';
 import { errorMessage } from '@/lib/api/messages';
@@ -62,10 +63,18 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
   const Icon = invoice ? ReceiptIcon : ArchiveBoxIcon;
   const orderLines = new Map((order?.lines ?? []).map((line) => [line.id, line]));
 
-  if (kind==='purchase'&&invoice&&document&&document.warehouse_id===null) return <ServiceInvoiceDetail orderId={orderId} invoiceId={documentId}/>;
+  useLiveForm(invoice && !!document && !!order && !error, resource.loading || orderResource.loading, command => {
+    if (!order || !document || !/^(?:ثبت )?(?:دریافت|پرداخت)(?: این فاکتور| مرتبط| برای این فاکتور)$/.test(command)) return;
+    if (document.status !== 'posted') return { text: 'ابتدا وضعیت ثبت فاکتور را بررسی کنید.' };
+    const direction = kind === 'sale' ? 'receipt' : 'payment';
+    if (command.includes('دریافت') !== (direction === 'receipt')) return { text: 'نوع تسویه را با فاکتور تطبیق دهید.' };
+    return { text: '', open: { kind: direction, party: order.counterparty_id, order: order.id, branch: order.branch_id ?? '' } };
+  });
+  const assetOnly = kind === 'purchase' && invoice && document?.lines.every(line => line.asset_category_id);
+  if (kind==='purchase'&&invoice&&document&&document.warehouse_id===null&&!assetOnly) return <ServiceInvoiceDetail orderId={orderId} invoiceId={documentId}/>;
 
   const canViewPosting = company.profile === 'commercial' && can('journals', 'view') &&
-    ((kind === 'purchase' && !invoice) || (can('inventory', 'view') && (kind === 'sale' || document?.status !== 'withdrawn')));
+    ((kind === 'purchase' && !invoice) || ((assetOnly || can('inventory', 'view')) && (kind === 'sale' || document?.status !== 'withdrawn')));
   const sections = document && order ? [
     { value: 'posting', label: 'ثبت حسابداری', content: canViewPosting && <>
       {kind === 'purchase' && !invoice && <ReceiptPostingPanel scope={scope} receipt={document} onPosted={resource.reload} />}
@@ -74,11 +83,11 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
       {kind === 'sale' && invoice && <SaleInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />}
     </> },
     { value: "tax", label: "مالیات", content: invoice&&document.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={document} revision={postingRevision}/> },
-    { value: "returns", label: "برگشت‌ها", content: invoice && document.status==='posted' ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null },
+    { value: "returns", label: "برگشت‌ها", content: !assetOnly && invoice && document.status==='posted' ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null },
     { value: "settlements", label: "تسویه‌ها", content: invoice && document.status==='posted' && can('settlements','view') ? <SettlementAdjustmentsPanel invoiceId={document.id} partyId={order.counterparty_id} kind={kind} onPosted={()=>{resource.reload();setPostingRevision((value)=>value+1);}}/> : null },
     { value: "promises", label: "وعده‌های پرداخت", content: invoice && document.status==='posted' && kind==='sale' && can('settlements','view') ? <PaymentPromisesPanel invoiceId={document.id}/> : null },
     { value: "commission", label: "پورسانت", content: invoice&&document.status==='posted'&&kind==='sale'&&order.contract_id&&can('journals','view')?<InvoiceCommissionPanel orderId={order.id} invoiceId={document.id}/>:null },
-    { value: "matching", label: "تطبیق خرید", content: kind==='purchase'&&invoice&&can('purchasing','view')?<PurchaseInvoiceMatchingPanel scope={scope} invoice={document} onWithdrawn={resource.reload}/>:null },
+    { value: "matching", label: assetOnly ? 'وضعیت خرید' : 'تطبیق خرید', content: kind==='purchase'&&invoice&&can('purchasing','view')?<PurchaseInvoiceMatchingPanel scope={scope} invoice={document} onWithdrawn={resource.reload}/>:null },
     { value: "cost", label: "بهای خرید", content: kind === 'purchase' && Boolean(document.warehouse_id) && can('journals','view') && can('inventory','view') && can('purchasing','view') && <DocumentPurchaseCost scope={scope} document={document}/> }
   ] : [];
 
@@ -92,7 +101,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
       ) : (
         <>
           {invoice ? <InvoiceDetail invoice={document} order={order} scope={scope} label={label}
-            listPage={listPage} canViewOpposite={canViewOpposite} actions={<>
+            listPage={listPage} canViewOpposite={canViewOpposite && !assetOnly} actions={<>
               {document.status!=='withdrawn'&&canViewOpposite&&can('inventory','create')&&can('warehouses','view')&&document.lines.some(line=>Boolean(availableMatchQuantity(line)))?<ButtonLink variant="primary" icon={detailIcon('add')} href={`${oppositePath}/new?source_document_id=${document.id}`}>{kind==='purchase'?'ثبت رسید مرتبط':'ثبت حواله مرتبط'}</ButtonLink>:null}
               <ButtonLink variant="soft" icon={detailIcon('link')} href={orderPath}>گردش سفارش</ButtonLink>
             </>} sections={sections} /> : <>

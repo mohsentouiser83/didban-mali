@@ -171,7 +171,7 @@ export function StudioEditor({ initial, saved, sources, branches, onSaved, onCan
   return (
     <div className="grid min-w-0 gap-4">
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" disabled={form.busy} onClick={onCancel}>انصراف</Button>
+        <Button variant="cancel" disabled={form.busy} onClick={onCancel}>انصراف</Button>
         <Button busy={form.busy} disabled={form.busy || !canSave} onClick={save}>{saved ? 'ذخیرهٔ نسخهٔ جدید' : 'ذخیرهٔ گزارش'}</Button>
       </div>
       <FormMessage>{form.formError}</FormMessage>
@@ -197,7 +197,7 @@ export function StudioEditor({ initial, saved, sources, branches, onSaved, onCan
         placement="end" size="lg" onClose={() => setDraft(undefined)}
         returnFocusFallback={() => document.getElementById('studio-add-section')}
         footer={<>
-          <Button variant="secondary" onClick={() => setDraft(undefined)}>انصراف</Button>
+          <Button variant="cancel" onClick={() => setDraft(undefined)}>انصراف</Button>
           <Button onClick={applySection}>{draft?.index === definition.widgets.length ? 'افزودن بخش' : 'اعمال تغییرات'}</Button>
         </>}>
         {draft && <StudioWidgetFields companyId={id} definition={effective} widget={draft.widget} index={draft.index}

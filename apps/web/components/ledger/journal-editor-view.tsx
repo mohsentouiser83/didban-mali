@@ -1,17 +1,17 @@
 'use client';
 
-import { BankIcon, BuildingsIcon, CalendarBlankIcon, CaretDownIcon, FileTextIcon, FloppyDiskIcon } from '@phosphor-icons/react';
+import { BankIcon, BuildingsIcon, CalendarBlankIcon, CaretDownIcon, FileTextIcon } from '@phosphor-icons/react';
 import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { CollapsibleContent } from '@/components/ui/collapsible-content';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
-import { PageHeader } from '@/components/ui/page-header';
-import { Panel, PanelTitle } from '@/components/ui/panel';
+import { Panel } from '@/components/ui/panel';
+import { DocumentEntryFields, DocumentEntryLayout, DocumentEntryLines, DocumentEntryRow } from '@/components/ui/document-entry';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { VersionReview } from '@/components/ui/version-review';
@@ -155,12 +155,18 @@ function Editor({
   const documentFields = <>
     {!openingPeriod && (
       <TextField id="journal-document_date" label="تاریخ سند (شمسی)" icon={<CalendarBlankIcon size={18} />} calendar inputMode="text" required ltr
-        className={manual ? 'bg-surface' : undefined} value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />
+        className={manual ? 'bg-surface' : undefined} value={editor.date} onChange={(event) => {
+          editor.setDate(event.target.value);
+          editor.clearFieldErrors(['document_date']);
+        }} error={editor.fieldErrors.document_date} />
     )}
     {!correction && !hasSources && (
       <SelectField id="journal-branch_id" label="شعبه" icon={<BuildingsIcon size={18} />} required={branchRequired}
         className={manual ? 'bg-surface' : undefined} placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches}
-        onChange={(event) => editor.setBranch(event.target.value)} error={editor.fieldErrors.branch_id} />
+        onChange={(event) => {
+          editor.setBranch(event.target.value);
+          editor.clearFieldErrors(['branch_id']);
+        }} error={editor.fieldErrors.branch_id} />
     )}
     {correction ? (
       <div className="sm:col-span-2">
@@ -187,99 +193,88 @@ function Editor({
     {openingPeriod && <Button variant="ghost" className={cn("self-end justify-self-start px-2", hasSources && "col-span-full")} aria-expanded={showDescription || Boolean(editor.fieldErrors.description)}
       onClick={() => setShowDescription(!showDescription)}>شرح و مرجع سند{editor.description && ' · ثبت شده'}</Button>}
     {(!correction || editor.withReplacement) && (!openingPeriod || showDescription || editor.fieldErrors.description) && (
-      <div className="col-span-full">
-        <TextAreaField id="journal-description" label={openingPeriod ? 'شرح و مرجع مانده‌های اولیه' : correction ? 'شرح سند جایگزین' : 'شرح سند'} icon={<FileTextIcon size={18} />} rows={manual ? 1 : 3} className={manual ? 'bg-surface' : undefined} maxLength={500}
+      <div className={cn('col-span-full min-w-0', manual && '@min-[42rem]:col-span-1')}>
+        <TextAreaField id="journal-description" label={openingPeriod ? 'شرح و مرجع مانده‌های اولیه' : correction ? 'شرح سند جایگزین' : 'شرح سند و مرجع مدرک'} icon={<FileTextIcon size={18} />} rows={manual ? 1 : 3} className={manual ? 'bg-surface py-2' : undefined} maxLength={500}
+          hint={manual ? 'برای ثبت قطعی، شرح و مرجع سند یا همهٔ ردیف‌ها لازم است.' : undefined}
+          placeholder={manual ? 'خرید لوازم اداری طبق فاکتور ۱۲۴' : undefined}
           value={editor.description} onChange={event => editor.setDescription(event.target.value)} error={editor.fieldErrors.description} />
       </div>
     )}
   </>;
 
-  return (
-    <>
-      {!embedded && <PageHeader icon={<NotebookIcon size={24} />} title={title}
-        actions={manual ? <>
-          <Button type="submit" form="journal-editor" icon={<FloppyDiskIcon size={18} aria-hidden />}
-            busy={editor.busy} disabled={Boolean(newer)} busyLabel="در حال ذخیره">ذخیرهٔ پیش‌نویس</Button>
-          <ButtonLink href={back} variant="ghost">انصراف</ButtonLink>
-        </> : <ButtonLink href={back}>بازگشت</ButtonLink>} />}
-      <form id="journal-editor" noValidate onSubmit={onSubmit} className={cn("flex flex-col gap-4", openingPeriod ? "@container" : "max-sm:pb-16")}>
-        {manual ? (
-          <JournalSummary {...totals} unit={unit} pending={editor.lines.some(line => !journalAmountIsValid(line.amount, line.unit))}>
-            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-              {documentFields}
-            </div>
-          </JournalSummary>
-        ) : (
-          <Panel className={openingPeriod ? "grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2" : "grid gap-4 sm:grid-cols-2"} aria-label="مشخصات سند">
-            {documentFields}
-          </Panel>
-        )}
-        {!correction || editor.withReplacement ? (
-          <Panel id="journal-lines" tabIndex={-1} aria-describedby={editor.fieldErrors.lines ? "journal-lines-error" : undefined} className={cn("flex min-w-0 flex-col gap-4", openingPeriod ? "scroll-mt-28 gap-2" : "@container")} aria-labelledby="journal-lines-title">
-            <PanelTitle id="journal-lines-title" actions={<Button id="journal-add-line" variant={openingPeriod ? "secondary" : "soft"} icon={<PlusIcon aria-hidden size={18} />}
-              onClick={editor.addLine} disabled={editor.lines.length + sourcedRows.length >= 500}>{openingPeriod ? 'افزودن مانده حساب' : 'افزودن ردیف'}</Button>}>{openingPeriod ? hasSources ? 'مانده‌های تکمیلی' : 'مانده حساب‌ها' : `ردیف‌ها (${toPersianDigits(String(editor.lines.length))})`}</PanelTitle>
-            {hasSources && <p className="text-sm text-muted">مانده‌های فرم‌ها در جمع سند لحاظ شده‌اند.</p>}
-            {options.incomplete ? <FormMessage tone="warning">بعضی گزینه‌های حساب یا تفصیلی در دسترس نیستند.</FormMessage> : null}
-            {options.accounts.length === 0 && !journal ? (
-              <FormMessage tone="warning">
-                {options.accountsAllowed ? 'ابتدا حساب‌های معین را در سرفصل حساب‌ها ایجاد کنید.' : 'برای انتخاب حساب معین به مجوز مشاهدهٔ سرفصل‌ها نیاز دارید.'}
-                {can('chart_of_accounts', 'view') ? (
-                  <ButtonLink className="ms-2" href={`/companies/${company.company_id}/settings/chart-of-accounts`}>باز کردن سرفصل‌ها</ButtonLink>
-                ) : null}
-              </FormMessage>
-            ) : null}
-            <ol className="divide-y divide-border">
-              {editor.lines.map((line, index) => (
-                <JournalLineFields key={line.key} line={line} index={index} editor={editor} options={options} journal={journal} opening={Boolean(openingPeriod)} branchChoices={hasSources ? branches : undefined} />
-              ))}
-            </ol>
-            {editor.fieldErrors.lines && <div id="journal-lines-error"><FormMessage>{editor.fieldErrors.lines}</FormMessage></div>}
-            {branchBalances.length > 1 && <ul className="space-y-1 text-sm">
-              {branchBalances.map(({ branch, difference }) => <li key={branch} className={difference === '0' ? 'text-muted' : 'text-warning'}>
-                {branches.find(option => option.value === branch)?.label ?? 'شعبهٔ ثبت‌شده'}
-                {' · '}{difference === '0' ? 'تراز' : `اختلاف ${formatJournalAmount(difference, unit)} ${unitLabel[unit]}`}
-              </li>)}
-            </ul>}
-            {!openingPeriod && <JournalBalance {...totals} unit={unit} />}
-          </Panel>
-        ) : null}
-        {!openingPeriod && <FormMessage>{editor.formError}</FormMessage>}
-        {newer?.status === 'draft' ? (
-          <VersionReview onAccept={() => {
-            setBaseVersion(newer.version);
-            setNewer(undefined);
-            editor.clearErrors();
-          }}>
-            <p>نسخهٔ {toPersianDigits(String(newer.version))} · {formatDate(newer.document_date)}</p>
-            <p className="wrap-anywhere">{newer.correction_reason ?? newer.description}</p>
-            <ul className="max-h-44 max-w-full space-y-1 overflow-y-auto">
-              {(newer.replacement?.lines ?? newer.lines).map((line, index) => (
-                <li key={index} className="wrap-anywhere">
-                  <bdi>{line.account_code}</bdi> · {line.account_title} · {line.side === 'debit' ? 'بدهکار' : 'بستانکار'}
-                  {' '}{formatJournalAmount(line.amount_irr, unit)} {unitLabel[unit]}
-                </li>
-              ))}
-            </ul>
-          </VersionReview>
-        ) : newer ? <FormMessage>نسخهٔ فعلی ثبت قطعی شده است. جزئیات سند را باز کنید.</FormMessage> : null}
-        {!manual && <div className={cn("flex flex-wrap justify-end gap-2", openingPeriod &&
-          "sticky bottom-0 z-10 items-center justify-between rounded-panel border-t border-border bg-surface px-3 py-2 @min-[42rem]:pe-16")}>
-          {openingPeriod && <>
-            <div className="min-w-0 flex-1 basis-full @min-[42rem]:basis-0">
-              <JournalTotals {...totals} unit={unit} compact />
-              <FormMessage>{editor.formError}</FormMessage>
-            </div>
-            {incomplete > 0 && <span role="status" className="text-sm text-warning">{toPersianDigits(String(incomplete))} ردیف ناقص</span>}
-          </>}
-          {!openingPeriod && <ButtonLink href={back}>انصراف</ButtonLink>}
-          <Button type="submit" className={openingPeriod ? 'me-16 min-w-36 @min-[42rem]:me-0' : undefined}
-            busy={editor.busy} disabled={Boolean(newer) || cannotSubmitOpening} busyLabel="در حال ذخیره">
-            {openingPeriod ? 'تهیه پیش‌نویس' : 'ذخیرهٔ پیش‌نویس'}
-          </Button>
-        </div>}
-      </form>
-    </>
-  );
+  return <DocumentEntryLayout title={title} embedded={embedded} icon={<NotebookIcon size={24} />}
+    back={embedded ? undefined : back}
+    form={{
+      id: 'journal-editor', onSubmit, busy: editor.busy,
+      disabled: Boolean(newer) || cannotSubmitOpening,
+      submitLabel: openingPeriod ? 'تهیه پیش‌نویس' : undefined,
+    }}>
+    {manual ? (
+      <JournalSummary {...totals} unit={unit} pending={editor.lines.some(line => !journalAmountIsValid(line.amount, line.unit))}>
+        <DocumentEntryFields>{documentFields}</DocumentEntryFields>
+      </JournalSummary>
+    ) : (
+      <Panel className={openingPeriod ? "grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2" : "grid gap-4 sm:grid-cols-2"} aria-label="مشخصات سند">
+        {documentFields}
+      </Panel>
+    )}
+    {openingPeriod && <Panel className="flex flex-wrap items-center justify-between gap-2">
+      <JournalTotals {...totals} unit={unit} compact />
+      {incomplete > 0 && <span role="status" className="text-sm text-warning">{toPersianDigits(String(incomplete))} ردیف ناقص</span>}
+    </Panel>}
+    <FormMessage>{editor.formError}</FormMessage>
+    {newer?.status === 'draft' ? (
+      <VersionReview onAccept={() => {
+        setBaseVersion(newer.version);
+        setNewer(undefined);
+        editor.clearErrors();
+      }}>
+        <p>نسخهٔ {toPersianDigits(String(newer.version))} · {formatDate(newer.document_date)}</p>
+        <p className="wrap-anywhere">{newer.correction_reason ?? newer.description}</p>
+        <ul className="max-h-44 max-w-full space-y-1 overflow-y-auto">
+          {(newer.replacement?.lines ?? newer.lines).map((line, index) => (
+            <li key={index} className="wrap-anywhere">
+              <bdi>{line.account_code}</bdi> · {line.account_title} · {line.side === 'debit' ? 'بدهکار' : 'بستانکار'}
+              {' '}{formatJournalAmount(line.amount_irr, unit)} {unitLabel[unit]}
+            </li>
+          ))}
+        </ul>
+      </VersionReview>
+    ) : newer ? <FormMessage>نسخهٔ فعلی ثبت قطعی شده است. جزئیات سند را باز کنید.</FormMessage> : null}
+    {!correction || editor.withReplacement ? (
+      <DocumentEntryLines id="journal-lines" error={editor.fieldErrors.lines}
+        title={openingPeriod ? hasSources ? 'مانده‌های تکمیلی' : 'مانده حساب‌ها' : `ردیف‌ها (${toPersianDigits(String(editor.lines.length))})`}
+        add={{ label: openingPeriod ? 'افزودن مانده حساب' : 'افزودن ردیف', onClick: editor.addLine,
+          disabled: editor.lines.length + sourcedRows.length >= 500 }}
+        before={<>
+          {!openingPeriod && <p id="journal-amount-hint" className="text-sm text-muted">
+            <span className="text-danger" aria-hidden>* </span>مبلغ هر ردیف را فقط در یکی از دو ستون بدهکار یا بستانکار وارد کنید.
+          </p>}
+          {hasSources && <p className="text-sm text-muted">مانده‌های فرم‌ها در جمع سند لحاظ شده‌اند.</p>}
+          {options.incomplete ? <FormMessage tone="warning">بعضی گزینه‌های حساب یا تفصیلی در دسترس نیستند.</FormMessage> : null}
+          {options.accounts.length === 0 && !journal ? (
+            <FormMessage tone="warning">
+              {options.accountsAllowed ? 'ابتدا حساب‌های معین را در سرفصل حساب‌ها ایجاد کنید.' : 'برای انتخاب حساب معین به مجوز مشاهدهٔ سرفصل‌ها نیاز دارید.'}
+              {can('chart_of_accounts', 'view') ? (
+                <ButtonLink className="ms-2" href={`/companies/${company.company_id}/settings/chart-of-accounts`}>باز کردن سرفصل‌ها</ButtonLink>
+              ) : null}
+            </FormMessage>
+          ) : null}
+        </>} totals={<>
+          {branchBalances.length > 1 && <ul className="space-y-1 text-sm">
+            {branchBalances.map(({ branch, difference }) => <li key={branch} className={difference === '0' ? 'text-muted' : 'text-warning'}>
+              {branches.find(option => option.value === branch)?.label ?? 'شعبهٔ ثبت‌شده'}
+              {' · '}{difference === '0' ? 'تراز' : `اختلاف ${formatJournalAmount(difference, unit)} ${unitLabel[unit]}`}
+            </li>)}
+          </ul>}
+          {!openingPeriod && <JournalBalance {...totals} unit={unit} />}
+        </>}>
+        {editor.lines.map((line, index) => (
+          <JournalLineFields key={line.key} line={line} index={index} editor={editor} options={options} journal={journal} opening={Boolean(openingPeriod)} branchChoices={hasSources ? branches : undefined} />
+        ))}
+      </DocumentEntryLines>
+    ) : null}
+  </DocumentEntryLayout>;
 }
 
 function recordOptions(items: MasterRecord[], code: string | null | undefined, branch: string) {
@@ -358,43 +353,42 @@ function JournalLineFields({ line, index, editor, options, journal, opening, bra
   );
 
   return (
-    <li className="py-3 [&_:is(button,input)]:scroll-mt-28 [&_:is(button,input)]:scroll-mb-36">
-      <fieldset className={cn("grid min-w-0 grid-cols-2 gap-3",
-        opening ? "gap-2 @min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_7rem_2.75rem]"
-          : "@min-[48rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_8rem_2.75rem]")}>
-        <legend className="sr-only">{lineLabel} {number}</legend>
-        <div className={cn("col-span-full min-w-0", opening ? "@min-[42rem]:col-span-1" : "@min-[48rem]:col-span-1")}>
-          <SelectField id={`journal-${prefix}.account_id`} label={opening ? "حساب معین" : `حساب معین · ${number}`} icon={opening ? undefined : <BankIcon size={18} />} placeholder="انتخاب حساب معین" required
-            value={line.account_id} options={accounts} error={errors[`${prefix}.account_id`]}
-            onChange={(event) => {
-              const selected = options.accounts.find(item => item.id === event.target.value);
-              const balance = selected?.normal_balance;
-              if (selected?.detail1?.required || selected?.detail2?.required) setExpanded(true);
-              change({ account_id: event.target.value, detail1_id: null, detail2_id: null,
-                ...(opening && !line.amount && (balance === 'debit' || balance === 'credit') ? { side: balance } : {}) });
-            }} />
-        </div>
-        {opening && <div className="@min-[42rem]:hidden">{sideField(`journal-${prefix}.side`)}</div>}
-        {(['debit', 'credit'] as const).map(side => {
-          const active = line.side === side;
-          const label = side === 'debit' ? 'بدهکار' : 'بستانکار';
-          return <div key={side} className={cn('min-w-0', opening && !active && 'hidden @min-[42rem]:block')}>
-            <AmountField id={`journal-${prefix}.${active ? 'amount' : 'other-amount'}`} label={`${label} (${amountUnit})`}
-              required={active} disabled={!active && Boolean(line.amount)} value={active ? line.amount : ''}
-              className={cn('tabular-nums', !opening && (side === 'debit' ? 'text-analytical' : 'text-primary'))}
-              error={active ? errors[`${prefix}.amount`] : undefined}
-              onValueChange={amount => change({ amount, side })} />
-          </div>;
-        })}
-        <Button variant="ghost" className={cn("self-end justify-self-start px-2", needsDetail && "text-warning")}
-          aria-expanded={showDetails} aria-label={`جزئیات ردیف ${number}`} onClick={() => setExpanded(!showDetails)}
-          icon={!opening && <CaretDownIcon size={16} aria-hidden className={cn("motion-control transition-transform", showDetails && "rotate-180")} />}>
-          {needsDetail ? 'انتخاب تفصیلی' : hasDetail ? 'جزئیات ردیف •' : 'جزئیات ردیف'}
-        </Button>
-        {remove}
-        {(showDetails || !opening) && <div hidden={!showDetails} className={cn(
-          "col-span-full gap-3 rounded-control bg-canvas p-3 sm:grid-cols-2", showDetails && "grid"
-        )}>
+    <DocumentEntryRow label={`${lineLabel} ${number}`} describedBy={opening ? undefined : 'journal-amount-hint'}
+      className={cn(
+        "@min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_8rem_2.75rem]",
+        opening && "@min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_7rem_2.75rem]",
+      )}>
+      <div className="col-span-full min-w-0 @min-[42rem]:col-span-1">
+        <SelectField id={`journal-${prefix}.account_id`} label={opening ? "حساب معین" : `حساب معین · ${number}`} icon={opening ? undefined : <BankIcon size={18} />} placeholder="انتخاب حساب معین" required
+          value={line.account_id} options={accounts} error={errors[`${prefix}.account_id`]}
+          onChange={(event) => {
+            const selected = options.accounts.find(item => item.id === event.target.value);
+            const balance = selected?.normal_balance;
+            if (selected?.detail1?.required || selected?.detail2?.required) setExpanded(true);
+            change({ account_id: event.target.value, detail1_id: null, detail2_id: null,
+              ...(opening && !line.amount && (balance === 'debit' || balance === 'credit') ? { side: balance } : {}) });
+          }} />
+      </div>
+      {opening && <div className="@min-[42rem]:hidden">{sideField(`journal-${prefix}.side`)}</div>}
+      {(['debit', 'credit'] as const).map(side => {
+        const active = line.side === side;
+        const label = side === 'debit' ? 'بدهکار' : 'بستانکار';
+        return <div key={side} className={cn('min-w-0', opening && !active && 'hidden @min-[42rem]:block')}>
+          <AmountField id={`journal-${prefix}.${active ? 'amount' : 'other-amount'}`} label={`${label} (${amountUnit})`}
+            required={active && (opening || Boolean(line.amount))} disabled={!active && Boolean(line.amount)} value={active ? line.amount : ''}
+            className={cn('tabular-nums', !opening && (side === 'debit' ? 'text-analytical' : 'text-primary'))}
+            error={active ? errors[`${prefix}.amount`] : undefined}
+            onValueChange={amount => change({ amount, side })} />
+        </div>;
+      })}
+      <Button variant="ghost" className={cn("self-end justify-self-start px-2", needsDetail && "text-warning")}
+        aria-expanded={showDetails} aria-controls={`journal-${prefix}.details`} aria-label={`جزئیات ردیف ${number}`} onClick={() => setExpanded(!showDetails)}
+        icon={!opening && <CaretDownIcon size={16} aria-hidden className={cn("motion-control motion-safe:transition-transform", showDetails && "rotate-180")} />}>
+        {needsDetail ? 'انتخاب تفصیلی' : hasDetail ? 'جزئیات ردیف •' : 'جزئیات ردیف'}
+      </Button>
+      {remove}
+      <CollapsibleContent id={`journal-${prefix}.details`} expanded={showDetails} className="col-span-full">
+        <div className="grid grid-cols-2 gap-2 rounded-control bg-canvas p-2 @min-[42rem]:grid-cols-3 @min-[58rem]:grid-cols-4">
           <div className={opening ? "hidden @min-[42rem]:block" : "min-w-0"}>{sideField(`journal-${prefix}.desktop-side`)}</div>
           <SelectField id={`journal-${prefix}.unit`} label="واحد مبلغ" value={line.unit}
             options={[{ value: 'rial', label: 'ریال' }, { value: 'toman', label: 'تومان' }]}
@@ -413,14 +407,14 @@ function JournalLineFields({ line, index, editor, options, journal, opening, bra
               value={line[field] ?? ''} options={recordOptions(options.records[kind] ?? [], line[field], lineBranch)}
               error={errors[`${prefix}.${field}`]} onChange={(event) => change({ [field]: event.target.value })} />
           ) : null)}
-          <div className="col-span-full">
+          <div className="col-span-full min-w-0 @min-[42rem]:col-span-1">
             <TextField id={`journal-${prefix}.description`} label={opening ? "شرح مانده" : "شرح ردیف"} maxLength={500}
               value={line.description ?? ''} onChange={(event) => change({ description: event.target.value })}
               error={errors[`${prefix}.description`]} />
           </div>
-        </div>}
-      </fieldset>
-    </li>
+        </div>
+      </CollapsibleContent>
+    </DocumentEntryRow>
   );
 }
 

@@ -75,7 +75,9 @@ def list_workflow(
             line.order_id,
             func.sum(line.quantity * line.unit_price_irr).label("subtotal"),
             func.bool_or(received_quantity > 0).label("has_receipt"),
-            func.bool_and(received_quantity >= line.quantity).label("fully_received"),
+            func.bool_and(
+                (received_quantity >= line.quantity) | line.asset_category_id.is_not(None)
+            ).label("fully_received"),
             func.bool_and(func.coalesce(invoiced.c.quantity, 0) >= line.quantity).label(
                 "fully_invoiced"
             ),

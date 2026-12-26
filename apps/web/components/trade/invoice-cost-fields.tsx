@@ -28,13 +28,13 @@ export function InvoiceCostFields({rows,onChange,supplierId,documentDate,prefix,
     <PanelTitle actions={<Button type="button" variant="secondary" disabled={disabled||rows.length>=20} onClick={()=>onChange([...rows,{key:crypto.randomUUID(),date:documentDate,basis:'value',amount:'',reference:''}])}>افزودن هزینه حمل و خرید</Button>}>هزینه‌های حمل و خرید</PanelTitle>
     {rows.map((row,index)=>{
       const field=`costs.${index}`,fieldId=`${prefix}-${field}`;
-      return <div key={row.key} className="grid gap-3 rounded-control border border-border p-3 sm:grid-cols-2">
+      return <div key={row.key} className="grid gap-2 border-t border-border py-2 sm:grid-cols-2 lg:grid-cols-3">
         <AmountField id={`${fieldId}.amount_irr`} label="مبلغ هزینه (ریال)" required value={row.amount} onValueChange={value=>update(row.key,{amount:value})} error={errors[`${field}.amount_irr`]} disabled={disabled}/>
         <TextField id={`${fieldId}.reference`} label="مرجع هزینه" hint="شماره بارنامه، شماره فاکتور حمل یا شناسه مدرک هزینه." maxLength={120} required value={row.reference} onChange={event=>update(row.key,{reference:event.target.value})} error={errors[`${field}.reference`]} disabled={disabled}/>
         <TextField id={`${fieldId}.cost_date`} label="تاریخ هزینه" calendar required value={row.date} onChange={event=>update(row.key,{date:event.target.value})} error={errors[`${field}.cost_date`]} disabled={disabled}/>
         <ReferenceField id={`${fieldId}.counterparty_id`} label="طرف حساب هزینه" value={row.party??supplierId} kind="counterparty" placeholder="بدون طرف حساب" onChange={event=>update(row.key,{party:event.target.value})} error={errors[`${field}.counterparty_id`]} disabled={disabled||!can('counterparties','view')}/>
-        <SelectField id={`${fieldId}.basis`} label="مبنای تخصیص" value={row.basis} options={basisOptions} hint={costBasis[row.basis].hint} onChange={event=>update(row.key,{basis:event.target.value as CostBasis})} error={errors[`${field}.basis`]} disabled={disabled}/>
-        <Button type="button" variant="ghost" disabled={disabled} onClick={()=>onChange(rows.filter(entry=>entry.key!==row.key))}>حذف هزینه</Button>
+        <SelectField id={`${fieldId}.basis`} label="مبنای تخصیص" required value={row.basis} options={basisOptions} hint={costBasis[row.basis].hint} onChange={event=>update(row.key,{basis:event.target.value as CostBasis})} error={errors[`${field}.basis`]} disabled={disabled}/>
+        <Button type="button" variant="ghost" className="self-end justify-self-start" disabled={disabled} onClick={()=>onChange(rows.filter(entry=>entry.key!==row.key))}>حذف هزینه</Button>
       </div>;
     })}
   </Panel>;

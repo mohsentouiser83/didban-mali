@@ -1,3 +1,7 @@
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
+import { WarningIcon } from '@phosphor-icons/react/dist/csr/Warning';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { liquidityLabel } from '@/components/treasury/liquidity-shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,7 +23,13 @@ export function CheckBadge({ check }: { check: CloseCheck }) {
   return <Badge tone={check.status === 'matched' ? 'success' : check.status === 'no_activity' ? 'neutral' : 'warning'}>{states[check.status]}</Badge>;
 }
 export function CloseChecksTable({ checks, actions }: { checks: CloseCheck[]; actions?: (check: CloseCheck) => React.ReactNode }) {
-  return <Table stickyFirstColumn caption="کنترل‌های پایان دوره" className="[&_table]:min-w-[790px]"><THead><tr><TH>کنترل</TH><TH>وضعیت</TH><TH>دفتر کل</TH><TH>دفتر معین / شواهد</TH><TH>اختلاف</TH><TH>موارد باز</TH>{actions && <TH>رسیدگی</TH>}</tr></THead><tbody>{checks.map(check => <TR key={check.control}><TD className="font-medium">{controlLabels[check.control]}{check.coverage_limits.length > 0 && <p className="text-xs text-warning">{check.coverage_limits.map(coverageLabel).join('، ')}</p>}</TD><TD value={states[check.status]}><CheckBadge check={check}/></TD><TD>{money(check.ledger_irr)}</TD><TD>{money(check.subledger_irr)}</TD><TD>{money(check.difference_irr)}</TD><TD>{check.open_items === null ? 'نامشخص' : digits(check.open_items)}</TD>{actions && <TD>{actions(check)}</TD>}</TR>)}</tbody></Table>;
+  return <Table stickyFirstColumn caption="کنترل‌های پایان دوره"
+    statistics={{ metrics: [
+      { label: 'تعداد کنترل‌ها', kind: 'count', icon: ListChecksIcon },
+      { label: 'تطبیق‌شده', kind: 'count', icon: CheckCircleIcon, group: 'matched' },
+      { label: 'دارای اختلاف', kind: 'count', icon: WarningCircleIcon, group: 'differences' },
+      { label: 'پوشش ناقص', kind: 'count', icon: WarningIcon, group: 'incomplete' },
+    ] }} className="[&_table]:min-w-[790px]"><THead><tr><TH>کنترل</TH><TH>وضعیت</TH><TH>دفتر کل</TH><TH>دفتر معین / شواهد</TH><TH>اختلاف</TH><TH>موارد باز</TH>{actions && <TH>رسیدگی</TH>}</tr></THead><tbody>{checks.map(check => <TR key={check.control} statistics={{ groups: [check.status] }}><TD className="font-medium">{controlLabels[check.control]}{check.coverage_limits.length > 0 && <p className="text-xs text-warning">{check.coverage_limits.map(coverageLabel).join('، ')}</p>}</TD><TD value={states[check.status]}><CheckBadge check={check}/></TD><TD>{money(check.ledger_irr)}</TD><TD>{money(check.subledger_irr)}</TD><TD>{money(check.difference_irr)}</TD><TD>{check.open_items === null ? 'نامشخص' : digits(check.open_items)}</TD>{actions && <TD>{actions(check)}</TD>}</TR>)}</tbody></Table>;
 }
 export function ClosePagination({ page, setPage, length }: { page: number; setPage: (page: number) => void; length: number }) {
   if (!page && length < 50) return null;

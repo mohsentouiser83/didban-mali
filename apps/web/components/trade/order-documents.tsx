@@ -21,11 +21,8 @@ import { withOrderListPage } from '@/lib/trade-orders';
 
 import { DocumentStatusBadge } from './document-status-badge';
 
-export function OrderDocuments({ kind, orderId, listPage, documentType }: { kind: OrderKind; orderId: string; listPage: number; documentType: TradeDocumentType }) {
-  return <AuthorizedDocumentList documentType={documentType} kind={kind} orderId={orderId} listPage={listPage} />;
-}
-
-function AuthorizedDocumentList({ documentType, kind, orderId, listPage }: {
+export function OrderDocuments({ documentType, kind, orderId, listPage, readOnly }: {
+  readOnly?: boolean;
   documentType: TradeDocumentType;
   kind: OrderKind;
   orderId: string;
@@ -34,7 +31,7 @@ function AuthorizedDocumentList({ documentType, kind, orderId, listPage }: {
   const { company: { company_id: companyId } } = useCompany();
   const { canView, canCreate } = useTradeDocumentAccess(kind, documentType);
   if (!canView) return null;
-  return <DocumentList scope={{ companyId, kind, orderId, documentType }} listPage={listPage} canCreate={canCreate} />;
+  return <DocumentList scope={{ companyId, kind, orderId, documentType }} listPage={listPage} canCreate={canCreate && !readOnly} />;
 }
 
 function DocumentList({ scope, listPage, canCreate }: { scope: TradeDocumentScope; listPage: number; canCreate: boolean }) {

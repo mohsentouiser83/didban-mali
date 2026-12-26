@@ -51,7 +51,7 @@ function lineValues(
   else if (original && scaledTradeDecimal(quantity) > scaledTradeDecimal(original.quantity)) {
     errors[`${field}.quantity`] = 'مقدار این ردیف از مقدار سفارش بیشتر است.';
   }
-  if (invoice && price === null) errors[`${field}.unit_price_irr`] = 'قیمت معتبر با حداکثر ۱۸ رقم صحیح و ۶ رقم اعشار وارد کنید.';
+  if (invoice && (price === null || (foreign && price === '0'))) errors[`${field}.unit_price_irr`] = 'قیمت معتبر با حداکثر ۱۸ رقم صحیح و ۶ رقم اعشار وارد کنید.';
 
   let matched = 0n;
   const matches = line.matches.map((match, matchIndex) => {
@@ -193,7 +193,8 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   return {
     date, setDate, currency,setCurrency,rate,setRate,costs,setCosts,warehouse, chooseWarehouse, lines, updateLine, chooseOrderLine, addLine, removeLine,
     addMatch, updateMatch, removeMatch, onSubmit, busy, fieldErrors, formError,
-    subtotal: invoice && !currency ? orderDraftSubtotal(lines) : null,
+    subtotal: invoice && lines.every(line => line.order_line_id && (!currency || parseOrderDecimal(line.unit_price_irr) !== '0'))
+      ? orderDraftSubtotal(lines) : null,
     matchCount: lines.reduce((count, line) => count + line.matches.length, 0),
   };
 }

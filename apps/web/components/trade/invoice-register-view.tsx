@@ -1,5 +1,9 @@
 'use client';
 
+import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
+import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
 import Link from 'next/link';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -13,7 +17,7 @@ import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { canBuyServices, invoiceTypes } from '@/lib/trade-navigation';
 import { formatOrderAmount, formatOrderQuantity, tradeOrderPath } from '@/lib/trade-orders';
-import { DocumentStatusBadge } from './document-status-badge';
+import { DocumentStatusBadge, documentStatusLabels } from './document-status-badge';
 import { orderIcons } from './order-icons';
 
 export function InvoiceRegisterView({ kind, returns = false, services = false }: {
@@ -30,10 +34,17 @@ export function InvoiceRegisterView({ kind, returns = false, services = false }:
   const rows = resource.loading || resource.error ? [] : resource.data?.rows ?? [];
   return <>
     <PageHeader icon={<Icon size={24} />} title={!kind ? title : returns ? 'برگشت از ' + (kind === 'purchase' ? 'خرید' : 'فروش')
-      : services ? 'فاکتورهای خرید خدمات' : kind === 'purchase' ? 'فاکتورهای خرید کالا' : 'فاکتورهای فروش'}
+      : services ? 'فاکتورهای خرید خدمات' : kind === 'purchase' ? 'فاکتورهای خرید کالا و دارایی' : 'فاکتورهای فروش'}
       actions={!returns && canCreate && <ButtonLink href={href} variant="primary">فاکتور جدید</ButtonLink>} />
     <Panel className="space-y-4" aria-busy={resource.loading}>
-      <Table stickyFirstColumn caption={title} emptyContent={resource.loading ? <SkeletonRows />
+      <Table assistantRows stickyFirstColumn caption={title}
+        statistics={{ page: true, loading: resource.loading, error: resource.error, metrics: [
+          { label: returns ? 'تعداد برگشتی‌ها' : 'تعداد فاکتورها', kind: 'count', icon: ReceiptIcon },
+          { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },
+          { label: 'ثبت قطعی', kind: 'count', icon: SealCheckIcon, group: 'posted' },
+          { label: 'مبلغ اسناد قطعی', kind: 'sum', icon: CoinsIcon, group: 'posted' },
+        ] }}
+        emptyContent={resource.loading ? <SkeletonRows />
         : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>} />
         : <EmptyState title="سندی در این فهرست ثبت نشده است." />}>
         <THead><tr>
@@ -46,18 +57,18 @@ export function InvoiceRegisterView({ kind, returns = false, services = false }:
           const invoice = row.is_service ? `${path}/services/${row.order_id}/${row.invoice_id}`
             : `${path}/${row.order_id}/documents/invoice/${row.invoice_id}`;
           const href = returns ? `${invoice}?return_id=${encodeURIComponent(row.id)}` : invoice;
-          return <TR key={row.id} detail={href}>
+          return <TR key={row.id} statistics={{ groups: [row.status], amountIrr: row.amount_irr }} detail={href}>
             <TD>{row.counterparty_name}</TD>
             <TD><Link className="inline-flex min-h-11 items-center text-primary hover:underline"
               href={href}>
               {row.number ? <bdi dir="ltr">{row.number}</bdi> : row.reference ?? row.invoice_id.slice(0, 8)}
             </Link></TD>
             {!kind && <TD>{row.kind === 'purchase' ? 'خرید' : 'فروش'}</TD>}
-            {(!kind || (returns && kind === 'purchase')) && <TD>{row.is_service ? 'خدمات' : 'کالا'}</TD>}
+            {(!kind || (returns && kind === 'purchase')) && <TD>{row.is_service ? 'خدمات' : row.has_assets ? 'دارایی ثابت' : 'کالا'}</TD>}
             <TD>{formatDate(row.document_date)}</TD>
             <TD>{row.amount_irr !== null ? formatOrderAmount(row.amount_irr) : '—'}</TD>
             <TD>{row.original_amount != null ? <>{formatOrderQuantity(row.original_amount)} <bdi>{row.currency_code}</bdi></> : '—'}</TD>
-            <TD><DocumentStatusBadge status={row.status} /></TD>
+            <TD value={documentStatusLabels[row.status]}><DocumentStatusBadge status={row.status} /></TD>
           </TR>;
         })}</tbody>
       </Table>

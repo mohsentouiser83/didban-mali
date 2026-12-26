@@ -1,9 +1,10 @@
 'use client';
 
 import { ArchiveIcon } from '@phosphor-icons/react/dist/csr/Archive';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
+import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
 import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
 import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
@@ -167,7 +168,14 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
         {records.error ? <ErrorState message={errorMessage(records.error)} /> : null}
         {!records.data ? (
           records.loading ? <SkeletonRows rows={5} /> : null
-        ) : <Table stickyFirstColumn searchScope="all" caption={plural} emptyContent={<EmptyState icon={<ListBulletsIcon size={40} />} title={`فهرست ${plural} خالی است`} />}>
+        ) : <Table stickyFirstColumn searchScope="all" caption={plural}
+          statistics={kind === 'employee' ? { loading: records.loading, error: records.error, metrics: [
+            { label: 'تعداد کارکنان', kind: 'count', icon: UsersThreeIcon },
+            { label: 'فعال', kind: 'count', icon: CheckCircleIcon, group: 'active' },
+            { label: 'بایگانی', kind: 'count', icon: ArchiveIcon, group: 'archived' },
+            { label: 'شعب دارای کارکنان', kind: 'distinct', icon: BuildingsIcon, by: 'branch' },
+          ] } : undefined}
+          emptyContent={<EmptyState icon={<ListBulletsIcon size={40} />} title={`فهرست ${plural} خالی است`} />}>
             <THead>
               <tr>
                 <TH>کد</TH>
@@ -186,7 +194,8 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
             </THead>
             <tbody>
               {records.data.length ? records.data.map((record) => (
-                <TR key={record.id} detail={recordDetail(record)}>
+                <TR key={record.id} statistics={kind === 'employee' ? { groups: [record.is_active ? 'active' : 'archived'], ids: { branch: record.branch_id ?? 'central' } } : undefined}
+                  detail={recordDetail(record)}>
                   <TD><bdi dir="ltr" className="whitespace-nowrap font-mono">{record.code}</bdi></TD>
                   <TD className="min-w-32 font-medium">{kind === 'employee' ? <TableDataLink href={`/companies/${companyId}/payroll/${record.id}`}>{record.name}</TableDataLink> : record.name}</TD>
                   {kind === 'counterparty' && <TD>{counterpartyRoles[record.counterparty_role ?? 'both']}</TD>}
@@ -197,7 +206,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
                   {kind === 'bank_account' && <TD><bdi dir="ltr" className="font-mono">{record.bank_account_number || '—'}</bdi></TD>}
                   {kind === 'bank_account' && <TD><bdi dir="ltr" className="font-mono">{record.bank_iban || '—'}</bdi></TD>}
                   {kind === 'item' ? <TD>{record.unit} · {record.is_service ? 'خدمت' : 'کالا'}</TD> : null}
-                  <TD>{record.is_active ? <Badge tone="success">فعال</Badge> : <Badge>{inactiveLabel}</Badge>}</TD>
+                  <TD value={record.is_active ? 'فعال' : inactiveLabel}>{record.is_active ? <Badge tone="success">فعال</Badge> : <Badge>{inactiveLabel}</Badge>}</TD>
                   {showActions ? (
                     <TD className="text-end w-px whitespace-nowrap">
                       <RowActions label={`عملیات ${record.name}`} actions={actions(record)} />
@@ -386,7 +395,7 @@ function MasterRecordDialog({
     else onClose();
   }
   const actions = <>
-    <Button variant="secondary" onClick={close} disabled={busy}>انصراف</Button>
+    <Button variant="cancel" onClick={close} disabled={busy}>انصراف</Button>
     <Button type="submit" form="master-form" busy={busy} disabled={hasNewVersion} busyLabel="در حال ذخیره">ذخیره</Button>
   </>;
 

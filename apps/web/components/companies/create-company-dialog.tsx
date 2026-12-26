@@ -64,7 +64,7 @@ export function CreateCompanyDialog({ open, onClose, allowManufacturing }: { ope
         />}
         <FormMessage>{formError}</FormMessage>
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button variant="secondary" onClick={close} disabled={busy}>
+          <Button variant="cancel" onClick={close} disabled={busy}>
             انصراف
           </Button>
           <Button type="submit" busy={busy} busyLabel="در حال ساخت">

@@ -28,12 +28,27 @@ class FixedAssetCategory(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class FixedAssetPurchaseUnit(Base):
+    __tablename__ = "fixed_asset_purchase_units"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    invoice_id: Mapped[uuid.UUID] = _uuid()
+    invoice_line_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    unit_number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_journal_id: Mapped[uuid.UUID] = _uuid()
+    source_version: Mapped[int] = mapped_column(Integer)
+    cost_position: Mapped[int] = mapped_column(Integer)
+    proposed_cost_irr: Mapped[Decimal] = mapped_column(Numeric)
+
+
 class FixedAsset(Base):
     __tablename__ = "fixed_assets"
 
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     company_id: Mapped[uuid.UUID] = _uuid()
     category_id: Mapped[uuid.UUID] = _uuid()
+    purchase_line_id: Mapped[uuid.UUID | None] = _uuid()
+    purchase_unit: Mapped[int | None] = mapped_column(Integer)
     parent_asset_id: Mapped[uuid.UUID | None] = _uuid()
     code: Mapped[str] = mapped_column(String(40))
     name: Mapped[str] = mapped_column(String(200))

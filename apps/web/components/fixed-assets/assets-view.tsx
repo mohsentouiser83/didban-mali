@@ -1,7 +1,14 @@
 'use client';
+import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
+import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
+import { FlagIcon } from '@phosphor-icons/react/dist/csr/Flag';
+import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
+import { SquaresFourIcon } from '@phosphor-icons/react/dist/csr/SquaresFour';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
 import { Button,ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -40,9 +47,15 @@ export function FixedAssetsView(){
   return <><PageHeader icon={<BuildingsIcon size={24}/>} title="دارایی‌های ثابت" actions={<> {createAction}</>}/>
     <TableToolbarScope><Panel className="grid gap-3"><TableExchange>{can('fixed_assets', 'create')&&<WorkbookImportButton kind="opening-assets" title="ورود دارایی‌های افتتاحیه" label="ورود افتتاحیه از اکسل" onConfirmed={assets.reload}/>}</TableExchange>
     {!!categories.error&&<ErrorState message={errorMessage(categories.error)} action={<Button onClick={categories.reload}>تلاش مجدد</Button>}/>}
-    {assets.loading?<SkeletonRows/>:assets.error?<ErrorState message={errorMessage(assets.error)} action={<Button onClick={assets.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn searchScope="all" caption="دفتر دارایی‌های ثابت" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40}/>} title="دارایی ثابتی ثبت نشده است" action={showCategoryLink && (
+    {assets.loading?<SkeletonRows/>:assets.error?<ErrorState message={errorMessage(assets.error)} action={<Button onClick={assets.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn searchScope="all" caption="دفتر دارایی‌های ثابت"
+        statistics={{ metrics: [
+          { label: 'تعداد دارایی‌ها', kind: 'count', icon: BuildingsIcon },
+          { label: 'گروه‌های دارایی', kind: 'distinct', icon: SquaresFourIcon, by: 'category' },
+          { label: 'دارایی‌های افتتاحیه', kind: 'count', icon: FlagIcon, group: 'opening' },
+          { label: 'جمع بهای ثبت‌شده', kind: 'sum', icon: CoinsIcon },
+        ] }} className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40}/>} title="دارایی ثابتی ثبت نشده است" action={showCategoryLink && (
       <ButtonLink href={settingsHref(id, findSettingsEntry('asset-categories'))}>تعریف گروه دارایی</ButtonLink>
-    )}/>}><THead><tr><TH>نام و کد دارایی</TH><TH>گروه</TH><TH>مبنای شناسایی</TH><TH>تاریخ تحصیل</TH><TH>بهای ثبت‌شده</TH><TH>شماره سریال</TH></tr></THead><tbody>{rows.length ? rows.map(row=><TR key={row.id} detail={`${base}/${row.id}`}><TD><TableDataLink href={`${base}/${row.id}`}>{row.name}</TableDataLink><p className="text-xs text-muted"><bdi>{row.code}</bdi></p></TD><TD>{categories.data?.find(cat=>cat.id===row.category_id)?.name??'—'}</TD><TD>{basisLabels[row.basis]}</TD><TD>{formatDate(row.acquired_on)}</TD><TD>{formatOrderAmount(row.cost_irr)}</TD><TD><bdi>{row.serial_number??'—'}</bdi></TD></TR>) : null}</tbody></Table>}
+    )}/>}><THead><tr><TH>نام و کد دارایی</TH><TH>گروه</TH><TH>مبنای شناسایی</TH><TH>تاریخ تحصیل</TH><TH>بهای ثبت‌شده</TH><TH>شماره سریال</TH></tr></THead><tbody>{rows.length ? rows.map(row=><TR key={row.id} detail={`${base}/${row.id}`} statistics={{ groups: [row.basis], ids: { category: row.category_id }, amountIrr: row.cost_irr }}><TD><TableDataLink href={`${base}/${row.id}`}>{row.name}</TableDataLink><p className="text-xs text-muted"><bdi>{row.code}</bdi></p></TD><TD>{categories.data?.find(cat=>cat.id===row.category_id)?.name??'—'}</TD><TD>{basisLabels[row.basis]}</TD><TD>{formatDate(row.acquired_on)}</TD><TD>{formatOrderAmount(row.cost_irr)}</TD><TD><bdi>{row.serial_number??'—'}</bdi></TD></TR>) : null}</tbody></Table>}
     </Panel></TableToolbarScope><DialogPresence>{creating&&categories.data&&assets.data&&<AssetRegisterDialog basis={creating} categories={categories.data} assets={assets.data} onClose={()=>setCreating(null)} onSaved={row=>router.push(`${base}/${row.id}`)}/>}</DialogPresence></>;
 }
 
@@ -69,6 +82,12 @@ export function AssetReconciliationView(){
     {report.loading?<SkeletonRows/>:report.error?<ErrorState message={errorMessage(report.error)} action={<Button onClick={report.reload}>تلاش مجدد</Button>}/>:report.data&&<>
     <div className="flex flex-wrap justify-between gap-2"><p className="text-sm text-muted">از {formatDate(report.data.fiscal_start_date)} تا {formatDate(report.data.through_date)}</p><p className={report.data.differences?'text-warning':'text-success'}>{toPersianDigits(String(report.data.differences))} حساب دارای اختلاف</p></div>
     {report.data.coverage_limits.map(limit=><p key={limit} className="rounded-control bg-warning-soft p-3 text-warning text-sm">{limit==='branch_scope'?'پوشش محدود به شعب مجاز':limit==='confidential_scope'?'پوشش محدود به دسترسی اطلاعات محرمانه':limit}</p>)}
-    {<Table stickyFirstColumn caption="مقایسه مانده‌ها" className="[&_table]:min-w-[650px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40}/>} title="حسابی برای تطبیق یافت نشد"/>}><THead><tr><TH>حساب</TH><TH>نوع</TH><TH>دفتر دارایی</TH><TH>دفتر کل</TH><TH>اختلاف</TH></tr></THead><tbody>{report.data.accounts.length ? report.data.accounts.map(row=><TR key={`${row.account_id}:${row.control}`}><TD><bdi>{row.account_code}</bdi> · {row.account_title}</TD><TD>{controls[row.control]}</TD><TD>{formatOrderAmount(row.register_irr)}</TD><TD>{formatOrderAmount(row.ledger_irr)}</TD><TD className={row.difference_irr!=='0'?'text-warning':''}>{formatOrderAmount(row.difference_irr)}</TD></TR>) : null}</tbody></Table>}</>}
+    {<Table stickyFirstColumn caption="مقایسه مانده‌ها"
+        statistics={{ metrics: [
+          { label: 'تعداد ردیف‌ها', kind: 'count', icon: ListBulletsIcon },
+          { label: 'بدون اختلاف', kind: 'count', icon: CheckCircleIcon, group: 'matched' },
+          { label: 'دارای اختلاف', kind: 'count', icon: WarningCircleIcon, group: 'different' },
+          { label: 'حساب‌های دارای اختلاف', kind: 'distinct', icon: BankIcon, by: 'account', group: 'different' },
+        ] }} className="[&_table]:min-w-[650px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40}/>} title="حسابی برای تطبیق یافت نشد"/>}><THead><tr><TH>حساب</TH><TH>نوع</TH><TH>دفتر دارایی</TH><TH>دفتر کل</TH><TH>اختلاف</TH></tr></THead><tbody>{report.data.accounts.length ? report.data.accounts.map(row=><TR key={`${row.account_id}:${row.control}`} statistics={{ groups: [row.difference_irr === '0' ? 'matched' : 'different'], ids: { account: row.account_id } }}><TD><bdi>{row.account_code}</bdi> · {row.account_title}</TD><TD>{controls[row.control]}</TD><TD>{formatOrderAmount(row.register_irr)}</TD><TD>{formatOrderAmount(row.ledger_irr)}</TD><TD className={row.difference_irr!=='0'?'text-warning':''}>{formatOrderAmount(row.difference_irr)}</TD></TR>) : null}</tbody></Table>}</>}
   </Panel></>;
 }

@@ -294,7 +294,7 @@ function MonthLockForm({
           : reloadFailed ? 'دریافت وضعیت تازهٔ ماه انجام نشد.' : formError}
       </FormMessage>
       <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-        <Button variant="secondary" onClick={onBack} disabled={busy}>انصراف</Button>
+        <Button variant="cancel" onClick={onBack} disabled={busy}>انصراف</Button>
         <Button
           type="submit"
           variant={isClosed ? 'destructive' : 'primary'}

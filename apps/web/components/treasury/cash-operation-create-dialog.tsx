@@ -58,7 +58,7 @@ export function CashOperationCreateDialog({ onClose, onCreated }: {
   }
 
   return <Dialog open placement="end" title={`ثبت ${operationLabels.cash_count}`} onClose={() => { if (!busy) onClose(); }}
-    footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>انصراف</Button><Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button></>}>
+    footer={<><Button variant="cancel" disabled={busy} onClick={onClose}>انصراف</Button><Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button></>}>
     <div className="grid gap-4">
       <TextField id="cash-op-document_date" label="تاریخ (شمسی)" calendar ltr required value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
       {can('branches','view') && <SelectField id="cash-op-branch_id" label="شعبه" required={branchRequired} value={branch}

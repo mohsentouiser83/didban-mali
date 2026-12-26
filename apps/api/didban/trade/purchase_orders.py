@@ -92,7 +92,10 @@ def _view(
         .outerjoin(received, received.c.order_line_id == line.id)
         .outerjoin(approval, and_(approval.company_id == line.company_id,
                                   approval.order_id == line.order_id))
-        .where(line.company_id == order.company_id, line.order_id == order.id)
+        .where(
+            line.company_id == order.company_id, line.order_id == order.id,
+            line.asset_category_id.is_(None),
+        )
         .order_by(line.position)
     ).all()
     lines = []
@@ -213,6 +216,8 @@ def approve(
     period = purchases.lock_order_scope(session, order)
     review = _view(session, access, order)
     lines = review.lines
+    if not lines:
+        raise InvalidInputError("asset purchases require no stock delivery", field_name="order_id")
     lock_stock_items(session, access.company_id, warehouse.id, (line.item_id for line in lines))
     for index, line in enumerate(lines):
         scale = current_profile(session, access.company_id, line.item_id).quantity_scale
@@ -260,7 +265,7 @@ def open_supply_query(
         .join(order, and_(order.company_id == approval.company_id, order.id == approval.order_id))
         .join(line, and_(line.company_id == order.company_id, line.order_id == order.id))
         .outerjoin(received, received.c.order_line_id == line.id)
-        .where(approval.company_id == company_id, remaining > 0)
+        .where(approval.company_id == company_id, remaining > 0, line.asset_category_id.is_(None))
     )
     if warehouse_id is not None:
         query = query.where(approval.warehouse_id == warehouse_id)

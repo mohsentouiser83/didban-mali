@@ -199,6 +199,31 @@ def test_extended_chart_codes_and_optional_detail(books: Books) -> None:
     assert summaries[0]["total_debit_irr"] == "50"
 
 
+@pytest.mark.parametrize("per_line", [False, True])
+def test_manual_draft_requires_description_only_at_posting(books: Books, per_line: bool) -> None:
+    post_zero_opening(books)
+    body = books.draft("expense", "50")
+    body["description"] = "  "
+    body["lines"][0]["description"] = "Payment per receipt 12"
+    path = f"{books.base}/journals"
+    draft = _created(books.manager.post(path, json=body))
+    denied = _post(books, draft)
+    assert denied.status_code == 422
+    assert denied.json()["error"]["field"] == "description"
+    assert _ok(books.manager.get(f"{path}/{draft['id']}")) == draft
+
+    if per_line:
+        body["lines"][1]["description"] = "Supplies per invoice 34"
+    else:
+        body["description"] = "Supplies per invoice 34"
+    body.pop("request_key")
+    body.pop("kind")
+    updated = _ok(books.manager.put(f"{path}/{draft['id']}", json={
+        **body, "version": draft["version"],
+    }))
+    assert _ok(_post(books, updated))["number"] == "JV-1405-000002"
+
+
 def test_ordinary_posting_requires_effective_opening_and_preserves_sequence(books: Books) -> None:
     draft = _created(books.manager.post(
         f"{books.base}/journals", json=books.draft("before opening", "50"),

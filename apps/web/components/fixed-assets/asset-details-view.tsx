@@ -56,7 +56,12 @@ export function AssetDetailsView({assetId}:{assetId:string}){
     ]} />
 
     {record.commissioning&&<div className="border-t border-border pt-3 grid gap-2"><PanelTitle>مشخصات بهره‌برداری</PanelTitle><DetailFields className="sm:grid-cols-4" fields={[['تاریخ شروع', formatDate(record.commissioning.in_service_on), 'date'],['روش', methodLabels[record.commissioning.method], 'settings'],['عمر مفید', record.commissioning.life_days!==null?`${toPersianDigits(String(record.commissioning.life_days))} روز`:'—', 'time'],['ارزش اسقاط', formatOrderAmount(record.commissioning.residual_irr), 'amount'],...(record.commissioning.expected_units ? [['کل تولید مورد انتظار', toPersianDigits(record.commissioning.expected_units), 'group']] as const : []),['مدرک', record.commissioning.evidence, 'evidence']]} /></div>}
-    <DetailActions>{!record.commissioning&&!record.retired_on&&can('asset_register','edit')&&<Button icon={detailIcon('add')} onClick={()=>setCommissioning(true)}>ثبت بهره‌برداری</Button>}<ButtonLink variant="soft" icon={detailIcon('evidence')} href={`/companies/${id}/journals/${asset.source_journal_id}`}>سند مبنا · نسخه {toPersianDigits(String(asset.source_version))}</ButtonLink>{asset.parent_asset_id&&<ButtonLink variant="ghost" icon={detailIcon('link')} href={`${base}/${asset.parent_asset_id}`}>دارایی اصلی</ButtonLink>}</DetailActions>
+    <DetailActions>
+      {record.purchase && can('purchasing', 'view') && <ButtonLink variant="soft" icon={detailIcon('receipt')}
+        href={`/companies/${id}/purchases/${record.purchase.order_id}/documents/invoice/${record.purchase.invoice_id}#document-line-${record.purchase.line_id}`}>
+        فاکتور خرید · واحد {toPersianDigits(String(asset.purchase_unit))}
+      </ButtonLink>}
+      {!record.commissioning&&!record.retired_on&&can('asset_register','edit')&&<Button icon={detailIcon('add')} onClick={()=>setCommissioning(true)}>ثبت بهره‌برداری</Button>}<ButtonLink variant="soft" icon={detailIcon('evidence')} href={`/companies/${id}/journals/${asset.source_journal_id}`}>سند مبنا · نسخه {toPersianDigits(String(asset.source_version))}</ButtonLink>{asset.parent_asset_id&&<ButtonLink variant="ghost" icon={detailIcon('link')} href={`${base}/${asset.parent_asset_id}`}>دارایی اصلی</ButtonLink>}</DetailActions>
     </Panel>
     <SectionTabs label="عملیات دارایی" sections={[
       { value: "custody", label: "انتقال و تحویل", content: <>

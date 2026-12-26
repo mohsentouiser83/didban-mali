@@ -20,10 +20,11 @@ from didban.fx_rates import service as fx_rates
 from didban.inventory.ledger import current_profile
 from didban.ledger.journal_inputs import digest, money, required_text
 from didban.persistence.currency_rate_models import CurrencyRate
+from didban.persistence.fixed_asset_models import FixedAsset
 from didban.persistence.inventory_ledger_models import InventoryLot
 from didban.persistence.journal_models import Journal, JournalVersion
 from didban.persistence.master_data_models import MasterDataRecord
-from didban.persistence.models import IssuedDocumentNumber
+from didban.persistence.models import Company, IssuedDocumentNumber
 from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable, PurchaseReturnPosting
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.stage2_models import TradeReturn
@@ -40,6 +41,7 @@ DocumentType = Literal["movement", "invoice"]
 DocumentStatus = Literal["draft", "posted", "withdrawn"]
 MAX_MATCHES_PER_LINE: Final = 100
 MAX_MATCHES_PER_DOCUMENT: Final = 1000
+MAX_ASSET_UNITS: Final = 1000
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,7 @@ class LineInput:
     matches: tuple[MatchInput, ...] = ()
     lot_id: uuid.UUID | None = None
     unit_discount: str | None = None
+    asset_category_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,8 @@ class LineRecord:
     lot_id: uuid.UUID | None = None
     available_match_quantity: str | None = None
     unit_discount: str | None = None
+    asset_category_id: uuid.UUID | None = None
+    assets_registered: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,6 +140,7 @@ class _PreparedLine:
     matches: tuple[tuple[uuid.UUID, Decimal], ...]
     lot_id: uuid.UUID | None
     unit_discount: Decimal | None = None
+    asset_category_id: uuid.UUID | None = None
 
 
 def _branch_visible(access: CompanyAccess, branch_id: uuid.UUID | None) -> bool:
@@ -296,6 +302,13 @@ def _load_records(
         .order_by(TradeDocumentLine.document_id, TradeDocumentLine.position)
     )
     entries = session.execute(query).all()
+    registered: set[uuid.UUID] = set()
+    asset_lines = [line.id for line, item in entries if item.asset_category_id]
+    if asset_lines and access.can("asset_register", "view"):
+        registered = set(session.scalars(select(FixedAsset.purchase_line_id).where(
+            FixedAsset.company_id == access.company_id,
+            FixedAsset.purchase_line_id.in_(asset_lines),
+        ).distinct()))
     matches = _visible_matches(session, access, document_type, [line.id for line, _ in entries])
     matched_ids = {match.document_id for values in matches.values() for match in values}
     withdrawn_matches = set(session.scalars(select(PurchaseInvoiceWithdrawal.invoice_id).where(
@@ -309,6 +322,8 @@ def _load_records(
                 id=line.id,
                 position=line.position,
                 order_line_id=line.order_line_id,
+                asset_category_id=order_line.asset_category_id,
+                assets_registered=line.id in registered,
                 item_name=order_line.item_name,
                 unit=order_line.unit,
                 quantity=money(line.quantity),
@@ -323,7 +338,9 @@ def _load_records(
                 matches=tuple(matches.get(line.id, ())),
                 lot_id=line.lot_id,
                 available_match_quantity=(
-                    None if document_type == "invoice" and not access.can("inventory", "view")
+                    None if order_line.asset_category_id or (
+                        document_type == "invoice" and not access.can("inventory", "view")
+                    )
                     else money(max(Decimal(0), line.quantity - sum(
                         Decimal(match.quantity) for match in matches.get(line.id, ())
                         if match.document_id not in withdrawn_matches
@@ -397,6 +414,7 @@ class RegisterRow:
     currency_code: str | None = None
     original_amount: str | None = None
     number: str | None = None
+    has_assets: bool = False
 
 
 def list_invoice_register(
@@ -420,6 +438,13 @@ def list_invoice_register(
         select(
             TradeDocument,
             order_scope.c.counterparty_name,
+            order_scope.c.is_service,
+            select(TradeDocumentLine.id).where(
+                TradeDocumentLine.company_id == TradeDocument.company_id,
+                TradeDocumentLine.document_id == TradeDocument.id,
+                TradeDocumentLine.warehouse_id.is_(None),
+                TradeDocumentLine.service_account_id.is_(None),
+            ).exists(),
             func.coalesce(
                 invoice.invoice_reference, JournalVersion.operation["invoice_reference"].astext
             ),
@@ -525,13 +550,16 @@ def list_invoice_register(
                 row.reference,
                 row.document_date,
                 row.status,
-                doc.warehouse_id is None,
+                service,
                 money(return_amount) if return_amount is not None else None,
                 doc.currency_code,
                 money(return_original) if return_original is not None else None,
                 number,
+                has_assets,
             )
-            for doc, name, _, _, _, row, return_amount, return_original, number in rows
+            for (
+                doc, name, service, has_assets, _, _, _, row, return_amount, return_original, number
+            ) in rows
         ]
     rows = session.execute(
         query.order_by(TradeDocument.document_date.desc(), TradeDocument.id.desc())
@@ -548,13 +576,14 @@ def list_invoice_register(
             reference,
             doc.document_date,
             states[doc.id][0],
-            doc.warehouse_id is None,
+            service,
             money(amount) if amount is not None else None,
             doc.currency_code,
             money(original) if original is not None else None,
             states[doc.id][1],
+            has_assets,
         )
-        for doc, name, reference, amount, original in rows
+        for doc, name, service, has_assets, reference, amount, original in rows
     ]
 
 
@@ -694,6 +723,7 @@ def _prepare_line(
     )
     return _PreparedLine(
         line.order_line_id, quantity, price, price_currency, matches, line.lot_id, discount,
+        line.asset_category_id,
     )
 
 
@@ -817,6 +847,7 @@ def _request_digest(draft: DraftInput, lines: Sequence[_PreparedLine]) -> str:
                     [(target, money(quantity)) for target, quantity in line.matches],
                 )
                 + ((line.lot_id,) if line.lot_id is not None else ())
+                + ((line.asset_category_id,) if line.asset_category_id is not None else ())
                 + (
                     (("unit_discount", money(line.unit_discount)),)
                     if line.unit_discount is not None else ()
@@ -889,16 +920,15 @@ def _validate_order_quantities(
     session: Session, order: TradeOrder, lines: Sequence[_PreparedLine], *,
     document_type: DocumentType,
 ) -> None:
-    query = select(TradeOrderLine.id, TradeOrderLine.quantity, TradeOrderLine.item_id).where(
+    query = select(TradeOrderLine).where(
         TradeOrderLine.company_id == order.company_id,
         TradeOrderLine.order_id == order.id,
         TradeOrderLine.id.in_({line.order_line_id for line in lines}),
     )
-    ordered = {
-        line_id: (quantity, item_id) for line_id, quantity, item_id in session.execute(query)
-    }
+    ordered = {row.id: row for row in session.scalars(query)}
     serial_items = (
-        {item_id for item_id in {item for _, item in ordered.values()}
+        {item_id for item_id in {row.item_id for row in ordered.values()
+                                 if not row.asset_category_id}
          if current_profile(session, order.company_id, item_id).tracks_serials}
         if document_type == "movement" else set()
     )
@@ -912,7 +942,14 @@ def _validate_order_quantities(
                 raise InvalidInputError(
                     "order line not found", field_name=f"lines.{index}.order_line_id"
                 )
-            capacity, item_id = source
+            if source.asset_category_id != line.asset_category_id or (
+                source.asset_category_id and document_type != "invoice"
+            ):
+                raise InvalidInputError(
+                    "asset purchases belong to their original invoice",
+                    field_name=f"lines.{index}.order_line_id",
+                )
+            capacity, item_id = source.quantity, source.item_id
             if item_id in serial_items:
                 _validate_serial_line(line, index, serials)
             if line.lot_id is not None:
@@ -1029,7 +1066,7 @@ def _save_document(
             document_id=document.id,
             order_id=document.order_id,
             document_type=document.document_type,
-            warehouse_id=document.warehouse_id,
+            warehouse_id=None if line.asset_category_id else document.warehouse_id,
             order_line_id=line.order_line_id,
             service_account_id=service_accounts[position - 1] if service_accounts else None,
             lot_id=line.lot_id,
@@ -1079,7 +1116,9 @@ def _validated_document(
     rate: CurrencyRate | None,
     original_total: Decimal | None,
 ) -> TradeDocument:
-    warehouse = get_active_warehouse(session, access, draft.warehouse_id)
+    warehouse = (
+        get_active_warehouse(session, access, draft.warehouse_id) if draft.warehouse_id else None
+    )
     _validate_order_quantities(session, order, lines, document_type=document_type)
     document = TradeDocument(
         id=uuid.uuid4(),
@@ -1087,9 +1126,9 @@ def _validated_document(
         order_id=order.id,
         document_type=document_type,
         document_date=draft.document_date,
-        warehouse_id=warehouse.id,
-        warehouse_name=warehouse.name,
-        branch_id=warehouse.branch_id if warehouse.branch_id is not None else order.branch_id,
+        warehouse_id=warehouse.id if warehouse else None,
+        warehouse_name=warehouse.name if warehouse else "دارایی ثابت",
+        branch_id=warehouse.branch_id if warehouse and warehouse.branch_id else order.branch_id,
         version=1,
         status="draft",
         request_key=key,
@@ -1194,7 +1233,10 @@ def create_draft(
         access.require("inventory", "create")
     module = "inventory" if document_type == "movement" else TRADE_ORDER_MODULES[kind]
     access.require(module, "create")
-    access.require("warehouses", "view")
+    if draft.warehouse_id is not None:
+        access.require("warehouses", "view")
+    elif not all(line.asset_category_id for line in draft.lines):
+        raise InvalidInputError("select a warehouse", field_name="warehouse_id")
     lines = _prepare_lines(draft, document_type)
     rate, original_total = _validate_currency_rate(session, access, draft, document_type, lines)
     if any(line.matches for line in lines):
@@ -1247,6 +1289,48 @@ def create_draft(
 
 
 
+def _validate_asset_purchase(
+    session: Session, access: CompanyAccess, kind: orders.OrderKind, draft: DraftInput,
+    prepared: Sequence[_PreparedLine],
+) -> None:
+    from didban.fixed_assets import register  # noqa: PLC0415
+
+    profile = session.scalar(select(Company.profile).where(Company.id == access.company_id))
+    if kind != "purchase" or profile != "commercial":
+        raise InvalidInputError("asset categories require a purchase invoice", field_name="lines")
+    access.require("asset_categories", "view")
+    access.require("chart_of_accounts", "view")
+    if draft.currency_code:
+        raise InvalidInputError(
+            "asset purchases require a rial invoice", field_name="currency_code"
+        )
+    if draft.costs:
+        raise InvalidInputError("allocate stock costs separately", field_name="costs")
+    count = 0
+    for index, line in enumerate(prepared):
+        if not line.asset_category_id:
+            continue
+        path = f"lines.{index}"
+        count += int(line.quantity)
+        if line.quantity != int(line.quantity) or count > MAX_ASSET_UNITS:
+            raise InvalidInputError(
+                "asset quantities must be whole, up to 1000 per invoice",
+                field_name=f"{path}.quantity",
+            )
+        total = line.quantity * line.unit_price_irr
+        if total < line.quantity or total != int(total):
+            raise InvalidInputError(
+                "asset cost must cover every unit in whole rials",
+                field_name=f"{path}.unit_price_irr",
+            )
+        try:
+            register.category(session, access, line.asset_category_id)
+        except NotFoundError:
+            raise InvalidInputError(
+                "select a company asset category", field_name=f"{path}.asset_category_id"
+            ) from None
+
+
 def create_direct_invoice(
     session: Session,
     access: CompanyAccess,
@@ -1260,15 +1344,23 @@ def create_direct_invoice(
     """Create the commercial order evidence and invoice together, before posting either."""
     access = orders.lock_current_membership(session, access)
     access.require(TRADE_ORDER_MODULES[kind], "create")
-    access.require("warehouses", "view")
     access.require("counterparties", "view")
     access.require("items", "view")
     if kind != "purchase" and any(line.unit_discount is not None for line in draft.lines):
         raise InvalidInputError("unit discounts require a purchase invoice", field_name="lines")
     key = required_text(request_key, "idempotency_key", maximum=orders.MAX_REQUEST_KEY)
-    warehouse = get_active_warehouse(session, access, draft.warehouse_id)
-    if warehouse.branch_id is not None and warehouse.branch_id != branch_id:
-        raise InvalidInputError("select the warehouse branch", field_name="branch_id")
+    prepared = _prepare_lines(draft, "invoice")
+    if any(line.asset_category_id for line in draft.lines):
+        _validate_asset_purchase(session, access, kind, draft, prepared)
+    if any(not line.asset_category_id for line in draft.lines):
+        access.require("warehouses", "view")
+        if draft.warehouse_id is None:
+            raise InvalidInputError("select a warehouse", field_name="warehouse_id")
+        warehouse = get_active_warehouse(session, access, draft.warehouse_id)
+        if warehouse.branch_id is not None and warehouse.branch_id != branch_id:
+            raise InvalidInputError("select the warehouse branch", field_name="branch_id")
+    elif draft.warehouse_id is not None or draft.costs:
+        raise InvalidInputError("asset-only invoices have no warehouse", field_name="warehouse_id")
     for index, line in enumerate(draft.lines):
         if draft.currency_code is None and line.unit_price_currency is not None:
             raise InvalidInputError(
@@ -1279,7 +1371,6 @@ def create_direct_invoice(
                 "foreign price must be entered in its currency",
                 field_name=f"lines.{index}.unit_price_irr",
             )
-    prepared = _prepare_lines(draft, "invoice")
     _validate_currency_rate(session, access, draft, "invoice", prepared)
     order = orders.create_draft(
         session,
@@ -1290,7 +1381,8 @@ def create_direct_invoice(
             draft.document_date, branch_id, counterparty_id,
             tuple(
                 orders.OrderLineInput(
-                    line.order_line_id, money(line.quantity), money(line.unit_price_irr)
+                    line.order_line_id, money(line.quantity), money(line.unit_price_irr),
+                    asset_category_id=line.asset_category_id,
                 )
                 for line in prepared
             ),

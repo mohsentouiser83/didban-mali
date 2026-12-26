@@ -186,6 +186,8 @@ def test_database_rolls_back_receipt_journal_without_stock_layers(books: TradeDr
 def test_changed_clearing_mapping_requires_a_new_review_without_using_a_number(
     books: TradeDrafts,
 ) -> None:
+    from tests.journal_helpers import seed_account_role
+
     manager = books.manager
     path, receipt = _receipt(books, "remapped-receipt", (books.order_lines[0], "1.25"))
     prepared = _ok(manager.put(path, json=_preparation(receipt, "251")))
@@ -200,9 +202,7 @@ def test_changed_clearing_mapping_requires_a_new_review_without_using_a_number(
         "normal_balance": "credit",
         "title": "Second receiving clearing account",
     }))
-    _ok(manager.put(f"{chart}/roles/goods_received_not_invoiced", json={
-        "account_id": clearing["id"], "version": 1,
-    }))
+    seed_account_role(books.base, clearing["id"], "goods_received_not_invoiced", version=1)
 
     stale = manager.post(f"{path}/post", json=_approval(prepared))
     assert stale.status_code == 409, stale.text

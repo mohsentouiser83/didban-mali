@@ -52,6 +52,7 @@ class OrderLineInput:
     unit_price_irr: str
     price_rule_id: uuid.UUID | None = None
     quantity_source: QuantitySource | None = None
+    asset_category_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,7 @@ class OrderLine:
     subtotal_irr: str
     price_rule_id: uuid.UUID | None = None
     quantity_evidence: dict[str, str | int | None] | None = None
+    asset_category_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -223,6 +225,7 @@ def _record(session: Session, access: CompanyAccess, order: TradeOrder) -> Order
                     subtotal_irr=money(line_subtotal),
                     price_rule_id=line.price_rule_id,
                     quantity_evidence=line.quantity_evidence,
+                    asset_category_id=line.asset_category_id,
                 )
             )
     return OrderRecord(
@@ -448,6 +451,7 @@ def _save_lines(
                 order_id=order.id,
                 position=index + 1,
                 item_id=item.id,
+                asset_category_id=draft_lines[index].asset_category_id,
                 item_name=item.name,
                 unit=str(evidence["base_unit"]) if evidence else item.unit,
                 quantity=quantity,
@@ -525,6 +529,11 @@ def create_draft(
         + ((draft.sales_channel_id,) if draft.sales_channel_id is not None else ())
         + (({"contract_id": draft.contract_id},) if draft.contract_id is not None else ())
         + ((dimensions,) if dimensions else ())
+        + (
+            ([line.asset_category_id for line in draft.lines],)
+            if any(line.asset_category_id is not None for line in draft.lines)
+            else ()
+        )
         + (
             ([line.quantity_source for line in draft.lines],)
             if any(line.quantity_source is not None for line in draft.lines)

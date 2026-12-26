@@ -206,7 +206,7 @@ function BranchDialog({
         ) : null}
         <FormMessage>{form.formError}</FormMessage>
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button variant="secondary" onClick={onClose} disabled={form.busy}>
+          <Button variant="cancel" onClick={onClose} disabled={form.busy}>
             انصراف
           </Button>
           <Button

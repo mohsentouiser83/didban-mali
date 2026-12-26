@@ -1,4 +1,8 @@
 'use client';
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { QuestionIcon } from '@phosphor-icons/react/dist/csr/Question';
+import { TrendDownIcon } from '@phosphor-icons/react/dist/csr/TrendDown';
+import { TrendUpIcon } from '@phosphor-icons/react/dist/csr/TrendUp';
 import { DetailField } from '@/components/ui/field';
 import { detailIcon } from '@/components/ui/detail';
 import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
@@ -33,7 +37,16 @@ export function ForecastActualsView({snapshot,cutoff}:{snapshot:string;cutoff:st
       <PanelTitle>عملکرد روزانه نسبت به پیش‌بینی ثابت</PanelTitle>
       <p className="text-sm text-muted">تاریخ مبنا {formatDate(comparison.data.forecast.as_of)}</p>
       <Coverage limits={comparison.data.forecast.coverage_limits}/>
-      <Table stickyFirstColumn caption="پیش‌بینی و عملکرد واقعی (ریال)" className="[&_table]:min-w-[850px]"><THead><tr><TH>روز</TH><TH>خالص جریان معلوم پیش‌بینی</TH><TH>مانده پیش‌بینی</TH><TH>تغییر واقعی</TH><TH>مانده واقعی</TH><TH>انحراف مانده</TH><TH>پوشش واقعی</TH></tr></THead><tbody>{comparison.data.days.map(day=><TR key={day.day}><TD>{formatDate(day.day)}</TD><TD>{money(day.forecast_known_net_irr)}</TD><TD>{money(day.projected_closing_irr)}</TD><TD>{money(day.actual_change_irr)}</TD><TD>{money(day.actual_closing_irr)}</TD><TD>{money(day.closing_variance_irr)}</TD><TD><Coverage limits={day.actual_limits}/></TD></TR>)}</tbody></Table>
+      <Table stickyFirstColumn caption="پیش‌بینی و عملکرد واقعی (ریال)"
+        statistics={{ metrics: [
+          { label: 'تعداد روزها', kind: 'count', icon: CalendarBlankIcon },
+          { label: 'مانده بالاتر از پیش‌بینی', kind: 'count', icon: TrendUpIcon, group: 'higher' },
+          { label: 'مانده پایین‌تر از پیش‌بینی', kind: 'count', icon: TrendDownIcon, group: 'lower' },
+          { label: 'انحراف نامشخص', kind: 'count', icon: QuestionIcon, group: 'unknown' },
+        ] }} className="[&_table]:min-w-[850px]"><THead><tr><TH>روز</TH><TH>خالص جریان معلوم پیش‌بینی</TH><TH>مانده پیش‌بینی</TH><TH>تغییر واقعی</TH><TH>مانده واقعی</TH><TH>انحراف مانده</TH><TH>پوشش واقعی</TH></tr></THead><tbody>{comparison.data.days.map(day=><TR key={day.day} statistics={{ groups: [
+          day.closing_variance_irr === null ? 'unknown' : day.closing_variance_irr === '0' ? 'equal'
+            : day.closing_variance_irr.startsWith('-') ? 'lower' : 'higher',
+        ] }}><TD>{formatDate(day.day)}</TD><TD>{money(day.forecast_known_net_irr)}</TD><TD>{money(day.projected_closing_irr)}</TD><TD>{money(day.actual_change_irr)}</TD><TD>{money(day.actual_closing_irr)}</TD><TD>{money(day.closing_variance_irr)}</TD><TD><Coverage limits={day.actual_limits}/></TD></TR>)}</tbody></Table>
     </Panel>}
   </>;
 }

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 from typing import Final
 
@@ -20,7 +20,12 @@ from didban.payroll import personnel, remittances
 from didban.persistence.journal_models import JournalLine, JournalVersion
 from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.models import ChartAccount, ChartAccountRole, FiscalMonth
-from didban.persistence.payroll_models import EmploymentAgreement, PayrollAttendance, PayrollSlip
+from didban.persistence.payroll_models import (
+    EmploymentAgreement,
+    MonthlyWork,
+    PayrollAttendance,
+    PayrollSlip,
+)
 from didban.trade.orders import lock_current_membership
 
 MAX_LEDGER_AMOUNT: Final = 10**24
@@ -90,12 +95,20 @@ def _month(session: Session, access: CompanyAccess, year: int, month: int) -> Fi
     return period
 
 
-def _source(
+@dataclass(frozen=True)
+class WorkSource:
+    evidence: dict
+    terms: dict[int, EmploymentAgreement]
+    days: dict[date, int]
+    attendance: list[PayrollAttendance]
+
+
+def work_source(
     session: Session,
     access: CompanyAccess,
     worker: MasterDataRecord,
     period: FiscalMonth,
-) -> dict[str, object]:
+) -> WorkSource:
     agreement = EmploymentAgreement
     history = list(
         session.scalars(
@@ -135,7 +148,8 @@ def _source(
     )
     if any(applicable.get(row.work_date) != row.agreement_version for row in attendance):
         raise ConflictError("review attendance recorded under earlier employment terms")
-    return {
+    versions = set(applicable.values())
+    evidence = {
         "employee_id": str(worker.id),
         "employee_version": worker.version,
         "branch_id": str(worker.branch_id) if worker.branch_id is not None else None,
@@ -143,14 +157,31 @@ def _source(
         "fiscal_month": period.month,
         "start_date": period.start_date.isoformat(),
         "end_date": period.end_date.isoformat(),
-        "agreement_versions": sorted(set(applicable.values())),
+        "agreement_versions": sorted(versions),
         "attendance_versions": [
             {"date": row.work_date.isoformat(), "version": row.version} for row in attendance
         ],
     }
 
+    terms = {term.version: term for term in dated_terms if term.version in versions}
+    return WorkSource(evidence, terms, applicable, attendance)
 
-def _amounts(
+
+def latest_work(
+    session: Session, access: CompanyAccess, worker: MasterDataRecord, period: FiscalMonth,
+) -> MonthlyWork | None:
+    row = session.scalar(select(MonthlyWork).where(
+        MonthlyWork.company_id == access.company_id,
+        MonthlyWork.employee_id == worker.id,
+        MonthlyWork.fiscal_year == period.fiscal_year,
+        MonthlyWork.fiscal_month == period.month,
+    ).order_by(MonthlyWork.version.desc()).limit(1))
+    if row is not None and row.branch_id != worker.branch_id:
+        raise ConflictError("the payroll period crosses employment branches")
+    return row
+
+
+def calculate_amounts(
     values: Components, *, severance_provision: int = 0,
 ) -> tuple[dict[str, str], tuple[tuple[str, Side, int], ...]]:
     amounts = {key: personnel.rial(value, key) for key, value in asdict(values).items()}
@@ -317,6 +348,8 @@ def prepare(
     year: int,
     month: int,
     review: Preparation,
+    *,
+    calculation: dict | None = None,
 ) -> PayslipRecord:
     access = lock_current_membership(session, access)
     access.require("payslips", "create")
@@ -328,12 +361,38 @@ def prepare(
         raise InvalidInputError(
             "the payment due date precedes the accrual date", field_name="payment_due_date"
         )
-    source = _source(session, access, worker, period)
+    source = work_source(session, access, worker, period).evidence
+    work = latest_work(session, access, worker, period)
+    if work is not None and calculation is None:
+        if review.termination is None:
+            raise ConflictError("use confirmed monthly work to calculate payroll")
+        previous = get(session, access, employee_id, year, month)
+        calculation = previous.evidence.get("calculation")
+        if not calculation or previous.evidence["source"] != {
+            **source, "monthly_work_version": work.version,
+        }:
+            raise ConflictError("use confirmed monthly work to calculate payroll")
+        if review.version != previous.journal.version:
+            raise ConflictError("payslip version changed", field_name="version")
+        # A final settlement may add severance to the reviewed earnings only.
+        components = Components(**{
+            key: calculation["amounts"][key] for key in Components.__dataclass_fields__
+        })
+        review = replace(
+            review,
+            components=replace(components, severance_irr=review.components.severance_irr),
+            attendance_evidence=previous.evidence["attendance_evidence"],
+            rates_evidence=previous.evidence["rates_evidence"],
+        )
+    if calculation is not None:
+        if work is None or work.version != calculation["work_version"]:
+            raise ConflictError("monthly work changed")
+        source["monthly_work_version"] = work.version
     termination = _termination_evidence(
         session, access, worker, period, source, review.termination,
     ) if review.termination is not None else None
     used_provision = int(termination["provision_irr"]) if termination else 0
-    amounts, entries = _amounts(review.components, severance_provision=used_provision)
+    amounts, entries = calculate_amounts(review.components, severance_provision=used_provision)
     slip = _slip(session, access, employee_id, year, month)
     if slip is None:
         slip = PayrollSlip(
@@ -367,6 +426,7 @@ def prepare(
             review.payment_due_date.isoformat() if review.payment_due_date is not None else None
         ),
         "accounts": _mapping_evidence(mappings),
+        **({"calculation": calculation} if calculation is not None else {}),
         **({"termination": termination} if termination is not None else {}),
     }
     journal = journals.prepare_payroll(
@@ -409,7 +469,10 @@ def post(
     remittances.lock_accrual(session, current.slip)
     worker = personnel.employee(session, access, employee_id, write=True)
     period = _month(session, access, year, month)
-    source = _source(session, access, worker, period)
+    source = work_source(session, access, worker, period).evidence
+    work = latest_work(session, access, worker, period)
+    if work is not None:
+        source["monthly_work_version"] = work.version
     if current.evidence["source"] != source:
         raise ConflictError(
             "prepare the payslip with current employment and attendance evidence",

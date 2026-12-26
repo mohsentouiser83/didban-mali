@@ -495,6 +495,35 @@ $$;
 
 
 --
+-- Name: didban_guard_asset_purchase_source(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_asset_purchase_source() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.purchase_line_id IS NULL THEN
+        IF EXISTS (SELECT 1 FROM fixed_asset_purchase_units unit WHERE unit.company_id = NEW.company_id
+            AND unit.source_journal_id = NEW.source_journal_id AND unit.cost_position = NEW.cost_position) THEN
+            RAISE EXCEPTION 'register the reserved asset through its invoice' USING ERRCODE = '23514';
+        END IF;
+    ELSIF NOT EXISTS (
+        SELECT 1 FROM fixed_asset_purchase_units unit
+        JOIN trade_document_lines line ON line.company_id = unit.company_id AND line.id = unit.invoice_line_id
+        JOIN trade_order_lines ordered ON ordered.company_id = line.company_id AND ordered.id = line.order_line_id
+        WHERE unit.company_id = NEW.company_id AND unit.invoice_line_id = NEW.purchase_line_id
+            AND unit.unit_number = NEW.purchase_unit AND unit.source_journal_id = NEW.source_journal_id
+            AND unit.source_version = NEW.source_version AND unit.cost_position = NEW.cost_position
+            AND ordered.asset_category_id = NEW.category_id AND NEW.basis = 'acquired'
+    ) THEN
+        RAISE EXCEPTION 'asset source differs from the purchase unit' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_bank_statement_status(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2727,7 +2756,7 @@ BEGIN
         AND id = NEW.purchase_invoice_id AND warehouse_id IS NULL) THEN
         RETURN NEW;
     END IF;
-    IF approved #>> '{vat,capitalized}' = 'true' THEN
+    IF approved #>> '{vat,capitalized}' = 'true' AND approved ? 'purchase_costs' THEN
         PERFORM didban_verify_purchase_cost_lines(
             NEW.company_id, NEW.id, NEW.current_version, day, approved -> 'purchase_costs'
         );
@@ -3464,11 +3493,17 @@ CREATE FUNCTION public.didban_guard_service_document() RETURNS trigger
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM trade_orders ordered WHERE ordered.company_id = NEW.company_id
-            AND ordered.id = NEW.order_id AND ordered.is_service = (NEW.warehouse_id IS NULL)
-            AND (NOT ordered.is_service OR (NEW.document_type = 'invoice'
+            AND ordered.id = NEW.order_id
+            AND (NEW.warehouse_id IS NULL) = (ordered.is_service OR (
+                ordered.kind = 'purchase' AND NOT EXISTS (
+                    SELECT 1 FROM trade_order_lines line WHERE line.company_id = ordered.company_id
+                      AND line.order_id = ordered.id AND line.asset_category_id IS NULL
+                )
+            ))
+            AND (NEW.warehouse_id IS NOT NULL OR (NEW.document_type = 'invoice'
                 AND NEW.branch_id IS NOT DISTINCT FROM ordered.branch_id))
     ) THEN
-        RAISE EXCEPTION 'a service purchase has an invoice without warehouse movement' USING ERRCODE = '23514';
+        RAISE EXCEPTION 'purchase document warehouse does not match the order' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END;
@@ -3484,14 +3519,21 @@ CREATE FUNCTION public.didban_guard_service_document_line() RETURNS trigger
     AS $$
 BEGIN
     IF NOT EXISTS (
-        SELECT 1 FROM trade_documents doc WHERE doc.company_id = NEW.company_id
-            AND doc.id = NEW.document_id AND doc.order_id = NEW.order_id
+        SELECT 1 FROM trade_documents doc
+        JOIN trade_order_lines ordered ON ordered.company_id = doc.company_id
+            AND ordered.order_id = doc.order_id AND ordered.id = NEW.order_line_id
+        JOIN trade_orders source ON source.company_id = doc.company_id AND source.id = doc.order_id
+        WHERE doc.company_id = NEW.company_id AND doc.id = NEW.document_id AND doc.order_id = NEW.order_id
             AND doc.document_type = NEW.document_type
-            AND doc.warehouse_id IS NOT DISTINCT FROM NEW.warehouse_id
-            AND (NEW.service_account_id IS NOT NULL) = (doc.warehouse_id IS NULL)
-            AND (doc.warehouse_id IS NOT NULL OR NEW.lot_id IS NULL)
+            AND (NEW.service_account_id IS NOT NULL) = source.is_service
+            AND (NEW.warehouse_id IS NOT NULL OR NEW.lot_id IS NULL)
+            AND CASE WHEN ordered.asset_category_id IS NOT NULL THEN
+                source.kind = 'purchase' AND NOT source.is_service AND NEW.document_type = 'invoice'
+                AND NEW.warehouse_id IS NULL AND NEW.quantity = ordered.quantity
+                AND NEW.unit_price_irr = ordered.unit_price_irr
+            ELSE doc.warehouse_id IS NOT DISTINCT FROM NEW.warehouse_id END
     ) THEN
-        RAISE EXCEPTION 'service invoice line requires an account and no stock location' USING ERRCODE = '23514';
+        RAISE EXCEPTION 'invalid purchase line treatment' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END;
@@ -5002,6 +5044,7 @@ CREATE FUNCTION public.didban_require_purchase_invoice_effects() RETURNS trigger
 DECLARE
     payable_amount numeric;
     vat_amount numeric;
+    reviewed jsonb;
 BEGIN
     IF NEW.purchase_invoice_id IS NULL THEN
         RETURN NULL;
@@ -5012,8 +5055,8 @@ BEGIN
     vat_amount := didban_require_invoice_vat(
         NEW.company_id, NEW.id, NEW.current_version, NEW.purchase_invoice_id, 'purchase'
     );
-    IF EXISTS (SELECT 1 FROM trade_documents WHERE company_id = NEW.company_id
-        AND id = NEW.purchase_invoice_id AND warehouse_id IS NULL) THEN
+    IF EXISTS (SELECT 1 FROM trade_document_lines WHERE company_id = NEW.company_id
+        AND document_id = NEW.purchase_invoice_id AND service_account_id IS NOT NULL) THEN
         IF EXISTS (
             WITH approved AS (
                 SELECT operation FROM journal_versions WHERE company_id = NEW.company_id
@@ -5059,8 +5102,39 @@ BEGIN
         END IF;
         RETURN NULL;
     END IF;
+    SELECT operation INTO reviewed FROM journal_versions WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND version = NEW.current_version;
+    IF EXISTS (
+        SELECT 1 FROM trade_document_lines source
+        JOIN trade_order_lines ordered ON ordered.company_id = source.company_id AND ordered.id = source.order_line_id
+        JOIN fixed_asset_categories category ON category.company_id = ordered.company_id
+            AND category.id = ordered.asset_category_id
+        LEFT JOIN journal_lines ledger ON ledger.company_id = source.company_id AND ledger.journal_id = NEW.id
+            AND ledger.version = NEW.current_version AND ledger.side = 'debit' AND NOT ledger.is_replacement
+            AND ledger.account_id = category.cost_account_id
+            AND ledger.position = (reviewed -> 'assets' -> source.id::text ->> 'cost_position')::integer
+        LEFT JOIN fixed_asset_purchase_units unit ON unit.company_id = source.company_id
+            AND unit.invoice_line_id = source.id AND unit.source_version = NEW.current_version
+            AND unit.cost_position = ledger.position AND unit.unit_number <= source.quantity
+        WHERE source.company_id = NEW.company_id AND source.document_id = NEW.purchase_invoice_id
+        GROUP BY source.id, ledger.amount_irr, category.id
+        HAVING count(unit.unit_number) <> source.quantity
+            OR sum(unit.proposed_cost_irr) IS DISTINCT FROM ledger.amount_irr
+            OR reviewed -> 'assets' -> source.id::text ->> 'category_id' IS DISTINCT FROM category.id::text
+            OR ledger.amount_irr IS DISTINCT FROM source.quantity * source.unit_price_irr + coalesce((
+                SELECT (tax ->> 'amount_irr')::numeric FROM jsonb_array_elements(reviewed #> '{vat,lines}') tax
+                WHERE tax ->> 'invoice_line_id' = source.id::text
+                    AND didban_purchase_vat_line_capitalized(reviewed -> 'vat', source.id)
+            ), 0)
+    ) THEN
+        RAISE EXCEPTION 'a fixed asset purchase requires an exact debit and all purchase units'
+            USING ERRCODE = '23514';
+    END IF;
     IF payable_amount IS NULL OR payable_amount - vat_amount IS DISTINCT FROM (
-        SELECT sum(cleared_irr) FROM purchase_invoice_allocations
+        SELECT coalesce(sum(quantity * unit_price_irr), 0) FROM trade_document_lines
+        WHERE company_id = NEW.company_id AND document_id = NEW.purchase_invoice_id AND warehouse_id IS NULL
+    ) + (
+        SELECT coalesce(sum(cleared_irr), 0) FROM purchase_invoice_allocations
         WHERE company_id = NEW.company_id AND invoice_id = NEW.purchase_invoice_id
     ) OR payable_amount IS DISTINCT FROM (
         SELECT sum(amount_irr) FROM journal_lines
@@ -5071,6 +5145,7 @@ BEGIN
         LEFT JOIN purchase_invoice_allocations AS allocation
           ON allocation.company_id = line.company_id AND allocation.invoice_line_id = line.id
         WHERE line.company_id = NEW.company_id AND line.document_id = NEW.purchase_invoice_id
+            AND line.warehouse_id IS NOT NULL
         GROUP BY line.id, line.quantity
         HAVING sum(allocation.quantity) IS DISTINCT FROM line.quantity
     ) OR EXISTS (
@@ -5285,6 +5360,13 @@ BEGIN
         AND id = NEW.purchase_invoice_id AND warehouse_id IS NULL) THEN
         RETURN NULL;
     END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM purchase_invoice_allocations allocation
+        WHERE allocation.company_id = NEW.company_id AND allocation.invoice_id = NEW.purchase_invoice_id
+            AND didban_purchase_vat_line_capitalized(approved -> 'vat', allocation.invoice_line_id)
+    ) THEN
+        RETURN NULL;
+    END IF;
     PERFORM didban_require_purchase_cost_effects(
         NEW.company_id, NEW.id, 'purchase_nonrecoverable_vat', approved -> 'purchase_costs'
     );
@@ -5313,7 +5395,13 @@ BEGIN
         )
         WHERE cost.receipt_line_id = allocated.receipt_line_id AND cost.amount_irr = allocated.amount
     );
-    IF actual IS DISTINCT FROM didban_purchase_vat_capitalized_total(approved -> 'vat')
+    IF actual IS DISTINCT FROM (
+        SELECT sum(tax.amount_irr) FROM jsonb_to_recordset(approved #> '{vat,lines}') AS tax(
+            invoice_line_id uuid, amount_irr numeric
+        ) JOIN trade_document_lines source ON source.company_id = NEW.company_id
+            AND source.id = tax.invoice_line_id AND source.warehouse_id IS NOT NULL
+        WHERE didban_purchase_vat_line_capitalized(approved -> 'vat', tax.invoice_line_id)
+    )
         OR covered <> jsonb_array_length(approved -> 'purchase_costs') THEN
         RAISE EXCEPTION 'capitalized purchase VAT must match the tax on the billed receipts'
             USING ERRCODE = 'check_violation';
@@ -7446,13 +7534,17 @@ CREATE TABLE public.employment_agreement_versions (
     evidence character varying(240) NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    fixed_benefits_irr numeric,
+    wage_day_minutes integer,
     CONSTRAINT employment_agreement_versions_base_wage_irr_check CHECK (((base_wage_irr > (0)::numeric) AND (base_wage_irr < '1000000000000000000000000'::numeric) AND (scale(base_wage_irr) = 0))),
     CONSTRAINT employment_agreement_versions_check CHECK ((effective_through >= effective_from)),
     CONSTRAINT employment_agreement_versions_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT employment_agreement_versions_fixed_benefits_irr_check CHECK (((fixed_benefits_irr >= (0)::numeric) AND (fixed_benefits_irr < '1000000000000000000000000'::numeric) AND (scale(fixed_benefits_irr) = 0))),
     CONSTRAINT employment_agreement_versions_job_title_check CHECK ((length(btrim((job_title)::text)) > 0)),
     CONSTRAINT employment_agreement_versions_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
     CONSTRAINT employment_agreement_versions_version_check CHECK ((version > 0)),
     CONSTRAINT employment_agreement_versions_wage_basis_check CHECK (((wage_basis)::text = ANY ((ARRAY['monthly'::character varying, 'daily'::character varying, 'hourly'::character varying, 'piecework'::character varying])::text[]))),
+    CONSTRAINT employment_agreement_versions_wage_day_minutes_check CHECK (((wage_day_minutes >= 1) AND (wage_day_minutes <= 1440))),
     CONSTRAINT employment_agreement_versions_working_terms_check CHECK ((length(btrim((working_terms)::text)) > 0)),
     CONSTRAINT employment_agreement_versions_workplace_check CHECK ((length(btrim((workplace)::text)) > 0))
 );
@@ -7841,6 +7933,27 @@ ALTER TABLE ONLY public.fixed_asset_production FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: fixed_asset_purchase_units; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_asset_purchase_units (
+    company_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    unit_number integer NOT NULL,
+    source_journal_id uuid NOT NULL,
+    source_version integer NOT NULL,
+    cost_position integer NOT NULL,
+    proposed_cost_irr numeric NOT NULL,
+    CONSTRAINT fixed_asset_purchase_units_cost_position_check CHECK ((cost_position > 0)),
+    CONSTRAINT fixed_asset_purchase_units_proposed_cost_irr_check CHECK (((proposed_cost_irr > (0)::numeric) AND (scale(proposed_cost_irr) = 0))),
+    CONSTRAINT fixed_asset_purchase_units_unit_number_check CHECK (((unit_number >= 1) AND (unit_number <= 1000)))
+);
+
+ALTER TABLE ONLY public.fixed_asset_purchase_units FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: fixed_asset_retirements; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7919,6 +8032,8 @@ CREATE TABLE public.fixed_assets (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     parent_asset_id uuid,
+    purchase_line_id uuid,
+    purchase_unit integer,
     CONSTRAINT fixed_assets_accumulated_position_check CHECK ((accumulated_position > 0)),
     CONSTRAINT fixed_assets_basis_check CHECK (((basis)::text = ANY ((ARRAY['acquired'::character varying, 'opening'::character varying])::text[]))),
     CONSTRAINT fixed_assets_check CHECK ((((opening_accumulated_irr >= (0)::numeric) AND (opening_accumulated_irr <= cost_irr)) AND (scale(opening_accumulated_irr) = 0))),
@@ -7926,6 +8041,7 @@ CREATE TABLE public.fixed_assets (
     CONSTRAINT fixed_assets_check2 CHECK ((((basis)::text = 'opening'::text) OR ((acquired_on = recognized_on) AND (opening_accumulated_irr = (0)::numeric)))),
     CONSTRAINT fixed_assets_check3 CHECK ((acquired_on <= recognized_on)),
     CONSTRAINT fixed_assets_check4 CHECK (((parent_asset_id IS NULL) OR (parent_asset_id <> id))),
+    CONSTRAINT fixed_assets_check5 CHECK (((purchase_line_id IS NULL) = (purchase_unit IS NULL))),
     CONSTRAINT fixed_assets_code_check CHECK ((length(btrim((code)::text)) > 0)),
     CONSTRAINT fixed_assets_cost_irr_check CHECK (((cost_irr > (0)::numeric) AND (cost_irr < '1000000000000000000000000'::numeric) AND (scale(cost_irr) = 0))),
     CONSTRAINT fixed_assets_cost_position_check CHECK ((cost_position > 0)),
@@ -9103,6 +9219,29 @@ CREATE TABLE public.payroll_deduction_lists (
 );
 
 ALTER TABLE ONLY public.payroll_deduction_lists FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: payroll_monthly_work_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payroll_monthly_work_versions (
+    company_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    employee_kind character varying(20) GENERATED ALWAYS AS ('employee'::character varying) STORED,
+    fiscal_year smallint NOT NULL,
+    fiscal_month smallint NOT NULL,
+    version integer NOT NULL,
+    branch_id uuid,
+    method character varying(10) NOT NULL,
+    snapshot jsonb NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payroll_monthly_work_versions_method_check CHECK (((method)::text = ANY ((ARRAY['direct'::character varying, 'daily'::character varying])::text[]))),
+    CONSTRAINT payroll_monthly_work_versions_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.payroll_monthly_work_versions FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -10399,6 +10538,8 @@ CREATE TABLE public.trade_order_lines (
     unit_price_irr numeric NOT NULL,
     price_rule_id uuid,
     quantity_evidence jsonb,
+    asset_category_id uuid,
+    CONSTRAINT trade_order_lines_check CHECK (((asset_category_id IS NULL) OR ((quantity = trunc(quantity)) AND ((quantity >= (1)::numeric) AND (quantity <= (1000)::numeric)) AND (unit_price_irr > (0)::numeric) AND ((quantity * unit_price_irr) = trunc((quantity * unit_price_irr)))))),
     CONSTRAINT trade_order_lines_item_name_check CHECK ((length(btrim((item_name)::text)) > 0)),
     CONSTRAINT trade_order_lines_position_check CHECK ((("position" >= 1) AND ("position" <= 100))),
     CONSTRAINT trade_order_lines_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
@@ -11544,6 +11685,14 @@ ALTER TABLE ONLY public.fixed_asset_production
 
 
 --
+-- Name: fixed_asset_purchase_units fixed_asset_purchase_units_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_purchase_units
+    ADD CONSTRAINT fixed_asset_purchase_units_pkey PRIMARY KEY (company_id, invoice_line_id, unit_number);
+
+
+--
 -- Name: fixed_asset_retirements fixed_asset_retirements_company_id_asset_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11589,6 +11738,14 @@ ALTER TABLE ONLY public.fixed_assets
 
 ALTER TABLE ONLY public.fixed_assets
     ADD CONSTRAINT fixed_assets_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: fixed_assets fixed_assets_company_id_purchase_line_id_purchase_unit_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_company_id_purchase_line_id_purchase_unit_key UNIQUE (company_id, purchase_line_id, purchase_unit);
 
 
 --
@@ -12485,6 +12642,14 @@ ALTER TABLE ONLY public.payroll_deduction_lists
 
 ALTER TABLE ONLY public.payroll_deduction_lists
     ADD CONSTRAINT payroll_deduction_lists_pkey PRIMARY KEY (company_id, id);
+
+
+--
+-- Name: payroll_monthly_work_versions payroll_monthly_work_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_monthly_work_versions
+    ADD CONSTRAINT payroll_monthly_work_versions_pkey PRIMARY KEY (company_id, employee_id, fiscal_year, fiscal_month, version);
 
 
 --
@@ -14522,6 +14687,13 @@ CREATE INDEX system_activity_recent ON public.system_activity USING btree (creat
 
 
 --
+-- Name: trade_asset_invoice_once; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX trade_asset_invoice_once ON public.trade_document_lines USING btree (company_id, order_line_id) WHERE ((warehouse_id IS NULL) AND (service_account_id IS NULL));
+
+
+--
 -- Name: trade_document_matches_movement; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14694,6 +14866,13 @@ CREATE TRIGGER fiscal_periods_month_guard BEFORE UPDATE ON public.fiscal_periods
 --
 
 CREATE TRIGGER fixed_asset_retirements_edit_guard BEFORE UPDATE ON public.fixed_asset_retirements FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fixed_asset_retirement_edit();
+
+
+--
+-- Name: fixed_assets fixed_assets_purchase_source; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER fixed_assets_purchase_source BEFORE INSERT ON public.fixed_assets FOR EACH ROW EXECUTE FUNCTION public.didban_guard_asset_purchase_source();
 
 
 --
@@ -16408,6 +16587,38 @@ ALTER TABLE ONLY public.fixed_asset_production
 
 
 --
+-- Name: fixed_asset_purchase_units fixed_asset_purchase_units_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_purchase_units
+    ADD CONSTRAINT fixed_asset_purchase_units_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.purchase_invoice_payables(company_id, invoice_id);
+
+
+--
+-- Name: fixed_asset_purchase_units fixed_asset_purchase_units_company_id_invoice_id_invoice_l_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_purchase_units
+    ADD CONSTRAINT fixed_asset_purchase_units_company_id_invoice_id_invoice_l_fkey FOREIGN KEY (company_id, invoice_id, invoice_line_id) REFERENCES public.trade_document_lines(company_id, document_id, id);
+
+
+--
+-- Name: fixed_asset_purchase_units fixed_asset_purchase_units_company_id_invoice_id_source_jo_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_purchase_units
+    ADD CONSTRAINT fixed_asset_purchase_units_company_id_invoice_id_source_jo_fkey FOREIGN KEY (company_id, invoice_id, source_journal_id) REFERENCES public.journals(company_id, purchase_invoice_id, id);
+
+
+--
+-- Name: fixed_asset_purchase_units fixed_asset_purchase_units_company_id_source_journal_id_so_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_purchase_units
+    ADD CONSTRAINT fixed_asset_purchase_units_company_id_source_journal_id_so_fkey FOREIGN KEY (company_id, source_journal_id, source_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
 -- Name: fixed_asset_retirements fixed_asset_retirements_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16477,6 +16688,14 @@ ALTER TABLE ONLY public.fixed_assets
 
 ALTER TABLE ONLY public.fixed_assets
     ADD CONSTRAINT fixed_assets_company_id_parent_asset_id_fkey FOREIGN KEY (company_id, parent_asset_id) REFERENCES public.fixed_assets(company_id, id);
+
+
+--
+-- Name: fixed_assets fixed_assets_company_id_purchase_line_id_purchase_unit_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_company_id_purchase_line_id_purchase_unit_fkey FOREIGN KEY (company_id, purchase_line_id, purchase_unit) REFERENCES public.fixed_asset_purchase_units(company_id, invoice_line_id, unit_number);
 
 
 --
@@ -17829,6 +18048,38 @@ ALTER TABLE ONLY public.payroll_deduction_lists
 
 ALTER TABLE ONLY public.payroll_deduction_lists
     ADD CONSTRAINT payroll_deduction_lists_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payroll_monthly_work_versions payroll_monthly_work_versions_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_monthly_work_versions
+    ADD CONSTRAINT payroll_monthly_work_versions_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: payroll_monthly_work_versions payroll_monthly_work_versions_company_id_employee_id_emplo_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_monthly_work_versions
+    ADD CONSTRAINT payroll_monthly_work_versions_company_id_employee_id_emplo_fkey FOREIGN KEY (company_id, employee_id, employee_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: payroll_monthly_work_versions payroll_monthly_work_versions_company_id_fiscal_year_fisca_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_monthly_work_versions
+    ADD CONSTRAINT payroll_monthly_work_versions_company_id_fiscal_year_fisca_fkey FOREIGN KEY (company_id, fiscal_year, fiscal_month) REFERENCES public.fiscal_months(company_id, fiscal_year, month);
+
+
+--
+-- Name: payroll_monthly_work_versions payroll_monthly_work_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_monthly_work_versions
+    ADD CONSTRAINT payroll_monthly_work_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -19248,6 +19499,14 @@ ALTER TABLE ONLY public.trade_documents
 
 
 --
+-- Name: trade_order_lines trade_order_lines_company_id_asset_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_company_id_asset_category_id_fkey FOREIGN KEY (company_id, asset_category_id) REFERENCES public.fixed_asset_categories(company_id, id);
+
+
+--
 -- Name: trade_order_lines trade_order_lines_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -20557,6 +20816,19 @@ CREATE POLICY fixed_asset_production_company ON public.fixed_asset_production US
 
 
 --
+-- Name: fixed_asset_purchase_units; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_asset_purchase_units ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_asset_purchase_units fixed_asset_purchase_units_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_asset_purchase_units_company_isolation ON public.fixed_asset_purchase_units USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: fixed_asset_retirements; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -21079,6 +21351,19 @@ ALTER TABLE public.payroll_deduction_list_approvals ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.payroll_deduction_lists ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_monthly_work_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payroll_monthly_work_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_monthly_work_versions payroll_monthly_work_versions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payroll_monthly_work_versions_company ON public.payroll_monthly_work_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
 
 --
 -- Name: payroll_payments; Type: ROW SECURITY; Schema: public; Owner: -

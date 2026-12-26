@@ -21,6 +21,22 @@ function normalize(value: string) {
   return value.trim().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ').toLowerCase();
 }
 
+export function navigationCommands(companyId: string, can: ReturnType<typeof useCompany>['can'], access: ReturnType<typeof useCompany>['access']) {
+  return [
+      ...workspaceLinks(companyId, can).filter(entry => entry.allowed).flatMap(entry => [
+        { href: entry.href, label: entry.label, description: '', keywords: [entry.label, ...(entry.keywords ?? []), ...(entry.sections ?? []).filter(section => section.allowed && section.href === entry.href).map(section => section.label)] },
+        ...(entry.searchSections ?? entry.sections ?? []).filter(section => section.allowed && section.href !== entry.href).map(section => ({
+          href: section.href, label: section.label, description: entry.label,
+          keywords: [section.label, ...(section.keywords ?? []), ...(entry.sections ?? []).filter(group => group.href === section.href).map(group => group.label)],
+        })),
+      ]),
+      ...settingsEntries.filter((entry) => settingsEntryAllowed(entry, can, access)).map((entry) => ({
+        href: settingsHref(companyId, entry), label: entry.label,
+        description: entry.description, keywords: [entry.label, entry.description, ...entry.keywords],
+      })),
+    ];
+}
+
 export function GlobalSearch() {
   const { company, can, access } = useCompany();
   const router = useRouter();
@@ -42,21 +58,8 @@ export function GlobalSearch() {
     (signal) => journalsApi.list(company.company_id, { search: recordTerm!, offset: 0, limit: 6 }, signal),
   );
   const navigationTerm = normalizeNavigationSearch(query);
-  const pages = navigationTerm
-    ? [
-      ...workspaceLinks(company.company_id, can).filter(entry => entry.allowed).flatMap(entry => [
-        { href: entry.href, label: entry.label, description: '', keywords: [entry.label, ...(entry.keywords ?? []), ...(entry.sections ?? []).filter(section => section.allowed && section.href === entry.href).map(section => section.label)] },
-        ...(entry.searchSections ?? entry.sections ?? []).filter(section => section.allowed && section.href !== entry.href).map(section => ({
-          href: section.href, label: section.label, description: entry.label,
-          keywords: [section.label, ...(section.keywords ?? []), ...(entry.sections ?? []).filter(group => group.href === section.href).map(group => group.label)],
-        })),
-      ]),
-      ...settingsEntries.filter((entry) => settingsEntryAllowed(entry, can, access)).map((entry) => ({
-        href: settingsHref(company.company_id, entry), label: entry.label,
-        description: entry.description, keywords: [entry.label, entry.description, ...entry.keywords],
-      })),
-    ].filter((entry) => entry.keywords.some((keyword) => normalizeNavigationSearch(keyword).includes(navigationTerm))).slice(0, 8)
-    : [];
+  const pages = navigationTerm ? navigationCommands(company.company_id, can, access)
+    .filter(entry => entry.keywords.some(keyword => normalizeNavigationSearch(keyword).includes(navigationTerm))).slice(0, 8) : [];
   const journalResults = (records.data ?? []).map((journal) => ({
     href: `/companies/${company.company_id}/journals/${journal.id}`,
     label: journal.number ?? journal.provisional_number,

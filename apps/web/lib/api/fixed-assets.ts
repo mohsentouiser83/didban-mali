@@ -6,11 +6,33 @@ export type Production = {version:number;units:string;evidence:string};
 export type CategoryInput = { life_days:number|null;depreciation_method:DepreciationMethod|null; code:string;name:string;cost_account_id:string;accumulated_account_id:string|null;expense_account_id:string|null };
 export type AssetCategory = CategoryInput & {id:string};
 export type AssetInput = {code:string;name:string;category_id:string;parent_asset_id:string|null;serial_number:string|null;location:string;custodian:string|null;acquired_on:string;basis:'acquired'|'opening';source_journal_id:string;cost_position:number;cost_irr:string;accumulated_position:number|null;opening_accumulated_irr:string;evidence:string};
-export type Asset = AssetInput & {id:string;branch_id:string|null;source_version:number;recognized_on:string};
+export type Asset = AssetInput & {id:string;branch_id:string|null;source_version:number;recognized_on:string;
+  purchase_line_id: string | null; purchase_unit: number | null };
+export type PurchaseUnit = {
+  unit_number: number;
+  code: string;
+  name: string;
+  location: string;
+  custodian: string | null;
+  serial_number: string | null;
+  cost_irr: string;
+};
+export type PurchaseBatch = {
+  source_journal_id: string;
+  source_version: number;
+  digest: string;
+  category_name: string;
+  total_irr: string;
+  units: (PurchaseUnit & { asset_id: string | null })[];
+};
+export type PurchaseSource = { companyId: string; orderId: string; invoiceId: string; lineId: string };
+const purchasePath = (source: PurchaseSource) =>
+  `${root(source.companyId)}/purchases/${source.orderId}/${source.invoiceId}/lines/${source.lineId}`;
 export type CommissionInput = {in_service_on:string;method:DepreciationMethod|'nondepreciable';expected_units:string|null;life_days:number|null;residual_irr:string;evidence:string};
 export type Commission = CommissionInput & {id:string};
 export type Custody = {version:number;moved_on:string;location:string;custodian:string|null;evidence:string|null};
-export type AssetPosition = {asset:Asset;as_of:string|null;commissioning:Commission|null;custody:Custody;retired_on:string|null;accumulated_irr:string;impairment_irr:string;carrying_irr:string};
+export type AssetPosition = {asset:Asset;as_of:string|null;commissioning:Commission|null;custody:Custody;retired_on:string|null;accumulated_irr:string;impairment_irr:string;carrying_irr:string;
+  purchase: { order_id: string; invoice_id: string; line_id: string } | null };
 export type DepreciationQuote = {expected_units:string|null;period_units:string|null;production_version:number|null;production_evidence:string|null;asset_id:string;fiscal_year:number;month:number;period_start:string;period_end:string;in_service_on:string;basis_start:string;method:string;useful_days:number|null;cost_irr:string;residual_irr:string;opening_accumulated_irr:string;prior_accumulated_irr:string;depreciation_irr:string;ending_accumulated_irr:string;ending_carrying_irr:string;earlier_charge_in_period_irr:string;impairment_irr:string};
 export type Depreciation = {depreciation_id:string;quote:DepreciationQuote;journal:Journal};
 export type RetirementInput = {version:number|null;retired_on:string;reason:string;evidence:string;proceeds_irr:string;instrument_kind:'bank_account'|'cash_box'|null;instrument_id:string|null};
@@ -27,6 +49,13 @@ async function all<T>(path:string,signal?:AbortSignal):Promise<T[]> {
   for(let offset=0;;offset+=100){const rows=await apiRequest<T[]>(`${path}?limit=100&offset=${offset}`,{signal});result.push(...rows);if(rows.length<100)return result;}
 }
 export const fixedAssetsApi={
+  purchaseUnits: (source: PurchaseSource, signal: AbortSignal) =>
+    apiRequest<PurchaseBatch>(purchasePath(source), { signal }),
+  completePurchase: (source: PurchaseSource, batch: PurchaseBatch, units: PurchaseUnit[]) =>
+    apiRequest<PurchaseBatch>(purchasePath(source), {
+      method: 'POST',
+      body: { source_journal_id: batch.source_journal_id, source_version: batch.source_version, digest: batch.digest, units },
+    }),
   categories:(id:string,signal?:AbortSignal)=>all<AssetCategory>(`${root(id)}/categories`,signal),
   createCategory:(id:string,body:CategoryInput)=>apiRequest<AssetCategory>(`${root(id)}/categories`,{method:'POST',body}),
   list:(id:string,signal?:AbortSignal)=>all<Asset>(root(id),signal),

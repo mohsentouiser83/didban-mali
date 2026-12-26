@@ -154,7 +154,7 @@ function CurrencyDialog({
         ) : null}
         <FormMessage>{formError}</FormMessage>
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" onClick={onClose} disabled={busy}>انصراف</Button>
+          <Button variant="cancel" onClick={onClose} disabled={busy}>انصراف</Button>
           <Button type="submit" busy={busy} disabled={hasNewVersion} busyLabel="در حال ذخیره">ذخیره</Button>
         </div>
       </form>

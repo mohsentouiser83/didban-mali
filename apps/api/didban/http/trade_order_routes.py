@@ -143,6 +143,7 @@ class OrderLineOut(BaseModel):
     subtotal_irr: str
     price_rule_id: uuid.UUID | None
     quantity_evidence: dict[str, str | int | None] | None = None
+    asset_category_id: uuid.UUID | None = None
 
 
 class OrderOut(OrderSummaryOut):

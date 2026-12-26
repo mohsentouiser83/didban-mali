@@ -8,7 +8,7 @@ const registers = [
   { path: 'receivables', label: 'مطالبات باز', modules: ['settlements', 'sales', 'counterparties'] },
   { path: 'payables', label: 'بدهی‌های باز', modules: ['settlements', 'purchasing', 'counterparties'] },
   { path: 'checks', label: 'چک‌ها', modules: ['checks'] },
-  { path: 'transfers', label: 'انتقال وجه', modules: ['treasury'] },
+  { path: 'transfers', label: 'انتقال وجه', modules: ['treasury_transfers'] },
   { path: 'activity', label: 'گردش حساب‌ها', modules: ['treasury', 'reports'] },
   { path: 'operations', label: 'شمارش صندوق', modules: ['treasury', 'cashboxes'] },
   { path: 'liquidity', label: 'وضعیت نقدینگی', modules: ['treasury', 'reports'] },

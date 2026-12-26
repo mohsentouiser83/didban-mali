@@ -1,5 +1,9 @@
 'use client';
 
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
+import { InfinityIcon } from '@phosphor-icons/react/dist/csr/Infinity';
+import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
 import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -36,7 +40,13 @@ export function CommercialView() {
     <PageHeader icon={<TagIcon size={24}/>} title="قراردادها" actions={create} />
     <Panel className="flex flex-col gap-4">
       {!permitted?<ErrorState message="مجوز مشاهده اطلاعات پایه لازم است."/>:references.error?<ErrorState message={errorMessage(references.error)}/>:references.loading||contracts.loading?<SkeletonRows/>:contracts.error?<ErrorState message={errorMessage(contracts.error)} action={<Button variant="secondary" onClick={contracts.reload}>تلاش دوباره</Button>}/>:<>
-        <Table stickyFirstColumn caption="قرارداد‌های طرف حساب" emptyContent={<EmptyState icon={<TagIcon size={40} />} title="رکوردی ثبت نشده است"/>}><THead><tr><TH type="options">طرف حساب</TH><TH>نوع</TH><TH>از تاریخ</TH><TH>تا تاریخ</TH><TH>شرایط</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{contracts.data?.map((row)=><TR key={row.id}><TD>{referenceLabel(row.counterparty_id)}</TD><TD>{row.contract_kind}</TD><TD>{formatDate(row.valid_from)}</TD><TD>{row.valid_to?formatDate(row.valid_to):'بدون پایان'}</TD><TD><dl className="space-y-1">{Object.entries(row.terms).map(([key,value])=><div key={key}><dt className="text-muted">{key==='description'?'شرح':key}</dt><dd className="wrap-anywhere">{typeof value==='string'?value:JSON.stringify(value)}</dd></div>)}</dl></TD><TD>{row.status==='active'?'فعال':row.status}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${referenceLabel(row.counterparty_id)}`} actions={[...(can('sales_commissions', 'approve')&&can('chart_of_accounts','view') ? [{ id: 'commission', label: "شرایط پورسانت", onSelect: ()=>setCommission(row) }] : [])]}/></TD></TR>)}</tbody></Table>
+        <Table stickyFirstColumn caption="قرارداد‌های طرف حساب"
+        statistics={{ metrics: [
+          { label: 'تعداد قراردادها', kind: 'count', icon: FileTextIcon },
+          { label: 'فعال', kind: 'count', icon: CheckCircleIcon, group: 'active' },
+          { label: 'بدون تاریخ پایان', kind: 'count', icon: InfinityIcon, group: 'openEnded' },
+          { label: 'طرف‌های حساب', kind: 'distinct', icon: UsersIcon, by: 'party' },
+        ] }} emptyContent={<EmptyState icon={<TagIcon size={40} />} title="رکوردی ثبت نشده است"/>}><THead><tr><TH type="options">طرف حساب</TH><TH>نوع</TH><TH>از تاریخ</TH><TH>تا تاریخ</TH><TH>شرایط</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{contracts.data?.map((row)=><TR key={row.id} statistics={{ groups: [row.status, row.valid_to ? 'dated' : 'openEnded'], ids: { party: row.counterparty_id } }}><TD>{referenceLabel(row.counterparty_id)}</TD><TD>{row.contract_kind}</TD><TD>{formatDate(row.valid_from)}</TD><TD>{row.valid_to?formatDate(row.valid_to):'بدون پایان'}</TD><TD><dl className="space-y-1">{Object.entries(row.terms).map(([key,value])=><div key={key}><dt className="text-muted">{key==='description'?'شرح':key}</dt><dd className="wrap-anywhere">{typeof value==='string'?value:JSON.stringify(value)}</dd></div>)}</dl></TD><TD>{row.status==='active'?'فعال':row.status}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${referenceLabel(row.counterparty_id)}`} actions={[...(can('sales_commissions', 'approve')&&can('chart_of_accounts','view') ? [{ id: 'commission', label: "شرایط پورسانت", onSelect: ()=>setCommission(row) }] : [])]}/></TD></TR>)}</tbody></Table>
       </>}
     </Panel>
     <DialogPresence>{commission?<CommissionTermDialog contract={commission} onClose={()=>setCommission(null)}/>:null}</DialogPresence>

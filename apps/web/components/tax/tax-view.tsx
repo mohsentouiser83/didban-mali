@@ -1,4 +1,8 @@
 'use client';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { LinkBreakIcon } from '@phosphor-icons/react/dist/csr/LinkBreak';
+import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { useState } from 'react';
 import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
 import { Button } from '@/components/ui/button';
@@ -30,6 +34,12 @@ export function VatReconciliationView(){
   return <><PageHeader icon={<ArrowsLeftRightIcon size={24}/>} title="تطبیق ارزش افزوده با دفتر کل" actions={<CompactSelect className="w-full sm:w-56" id="vat-reconcile-branch" label="شعبه" value={branch} options={[{value:'',label:'همه شعب مجاز'},...(branches.data??[]).filter(row=>access?.branch_scope==='all'||access?.branch_ids.includes(row.id)).map(row=>({value:row.id,label:row.name}))]} onChange={event=>setBranch(event.target.value)}/>}/>
 
     <Panel className="grid gap-3">{report.loading?<SkeletonRows/>:report.error?<ErrorState message={errorMessage(report.error)} action={<Button onClick={report.reload}>تلاش مجدد</Button>}/>:report.data&&<><div className="flex flex-wrap items-center justify-between gap-2"><PanelTitle>حساب‌های کنترل ارزش افزوده</PanelTitle><Badge tone={report.data.status==='matched'?'success':report.data.status==='no_activity'?'neutral':'warning'}>{statuses[report.data.status]}</Badge></div><p className="text-sm text-muted">تا {formatDate(report.data.through_date)}</p>{access?.branch_scope==='selected'&&<p className="text-sm text-warning">پوشش محدود به شعب مجاز است.</p>}{report.data.status==='incomplete'&&<p className="text-sm text-warning">تعریف حساب‌های کنترل مالیات ناقص است.</p>}
-    <Table stickyFirstColumn caption="مقایسه ارزش افزوده" className="[&_table]:min-w-[650px]"><THead><tr><TH>حساب کنترل</TH><TH>حساب‌های معین</TH><TH>مبنای فاکتور و برگشت</TH><TH>دفتر کل</TH><TH>اختلاف</TH></tr></THead><tbody>{report.data.controls.map(row=><TR key={row.role}><TD>{controlLabels[row.role]}</TD><TD>{row.account_ids.map(account=>{const found=accounts.data?.find(value=>value.id===account);return found?`${found.code} · ${found.title}`:'حساب ثبت‌شده';}).join('، ')||'—'}</TD><TD>{money(row.source_irr)}</TD><TD>{money(row.ledger_irr)}</TD><TD className={row.difference_irr!=='0'?'text-warning':''}>{money(row.difference_irr)}</TD></TR>)}</tbody></Table></>}</Panel>
+    <Table stickyFirstColumn caption="مقایسه ارزش افزوده"
+        statistics={{ metrics: [
+          { label: 'حساب‌های کنترل', kind: 'count', icon: ListChecksIcon },
+          { label: 'بدون اختلاف', kind: 'count', icon: CheckCircleIcon, group: 'matched' },
+          { label: 'دارای اختلاف', kind: 'count', icon: WarningCircleIcon, group: 'different' },
+          { label: 'فاقد حساب معین', kind: 'count', icon: LinkBreakIcon, group: 'unmapped' },
+        ] }} className="[&_table]:min-w-[650px]"><THead><tr><TH>حساب کنترل</TH><TH>حساب‌های معین</TH><TH>مبنای فاکتور و برگشت</TH><TH>دفتر کل</TH><TH>اختلاف</TH></tr></THead><tbody>{report.data.controls.map(row=><TR key={row.role} statistics={{ groups: [row.difference_irr === '0' ? 'matched' : 'different', row.account_ids.length ? 'mapped' : 'unmapped'] }}><TD>{controlLabels[row.role]}</TD><TD>{row.account_ids.map(account=>{const found=accounts.data?.find(value=>value.id===account);return found?`${found.code} · ${found.title}`:'حساب ثبت‌شده';}).join('، ')||'—'}</TD><TD>{money(row.source_irr)}</TD><TD>{money(row.ledger_irr)}</TD><TD className={row.difference_irr!=='0'?'text-warning':''}>{money(row.difference_irr)}</TD></TR>)}</tbody></Table></>}</Panel>
   </>;
 }

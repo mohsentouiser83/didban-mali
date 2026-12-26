@@ -247,7 +247,7 @@ function UnitDialog({ companyId, kind, unit, existing, onClose, onReload }: {
         ) : null}
         <FormMessage>{form.formError}</FormMessage>
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button variant="secondary" onClick={onClose} disabled={form.busy}>انصراف</Button>
+          <Button variant="cancel" onClick={onClose} disabled={form.busy}>انصراف</Button>
           <Button type="submit" busy={form.busy} busyLabel="در حال ذخیره" disabled={!form.canSave}>
             ذخیره
           </Button>

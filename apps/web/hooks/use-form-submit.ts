@@ -68,5 +68,14 @@ export function useFormSubmit(fieldIdPrefix: string, fieldMap: Record<string, st
     setFormError(null);
   }, []);
 
-  return { busy, fieldErrors, formError, submit, reject, clearErrors };
+  const clearFieldErrors = useCallback((fields: string[]) => {
+    setFieldErrors(current => {
+      if (!fields.some(field => field in current)) return current;
+      const next = { ...current };
+      for (const field of fields) delete next[field];
+      return next;
+    });
+  }, []);
+
+  return { busy, fieldErrors, formError, submit, reject, clearErrors, clearFieldErrors };
 }

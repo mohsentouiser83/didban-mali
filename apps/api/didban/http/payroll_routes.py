@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -16,7 +16,7 @@ from didban.http.security import CurrentActor
 from didban.http.treasury_routes import ISODate
 from didban.ledger import journals
 from didban.ledger.journal_inputs import money
-from didban.payroll import accruals, payments, personnel, remittances
+from didban.payroll import accruals, calculation, monthly, payments, personnel, remittances
 from didban.persistence.payroll_models import EmploymentAgreement
 
 router = APIRouter(
@@ -105,6 +105,8 @@ class AgreementRequest(BaseModel):
     workplace: Text
     wage_basis: personnel.WageBasis
     base_wage_irr: Rial
+    fixed_benefits_irr: Rial | None = None
+    wage_day_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     working_terms: Terms
     additional_terms: Terms | None = None
     evidence: Evidence
@@ -123,6 +125,8 @@ class AgreementOut(BaseModel):
     workplace: str
     wage_basis: personnel.WageBasis
     base_wage_irr: str
+    fixed_benefits_irr: str | None
+    wage_day_minutes: int | None
     working_terms: str
     additional_terms: str | None
     evidence: str
@@ -143,6 +147,10 @@ class AgreementOut(BaseModel):
             workplace=row.workplace,
             wage_basis=row.wage_basis,
             base_wage_irr=money(row.base_wage_irr),
+            fixed_benefits_irr=(
+                money(row.fixed_benefits_irr) if row.fixed_benefits_irr is not None else None
+            ),
+            wage_day_minutes=row.wage_day_minutes,
             working_terms=row.working_terms,
             additional_terms=row.additional_terms,
             evidence=row.evidence,
@@ -174,6 +182,114 @@ class AttendanceOut(BaseModel):
     evidence: str
     created_by: uuid.UUID
     created_at: datetime
+
+
+Days = Annotated[int, Field(ge=0, le=31, strict=True)]
+MonthMinutes = Annotated[int, Field(ge=0, le=31 * personnel.DAY_MINUTES, strict=True)]
+Rate = Annotated[int, Field(ge=0, le=10_000, strict=True)]
+
+
+class WorkSegment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agreement_version: DraftVersion
+    absence_days: Days
+    units: Annotated[int, Field(ge=0, le=10**12, strict=True)] = 0
+
+
+class DirectSegment(WorkSegment):
+    worked_days: Days
+    paid_days: Days
+    paid_rest_days: Days = 0
+    regular_minutes: MonthMinutes
+    overtime_minutes: MonthMinutes
+    paid_leave_minutes: MonthMinutes
+    unpaid_leave_minutes: MonthMinutes
+    shortage_minutes: MonthMinutes
+
+
+class DailySegment(WorkSegment):
+    paid_rest_days: Days
+    unpaid_days: Days
+
+
+class WorkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Version
+    source_digest: Digest
+    evidence: Evidence
+
+
+class DirectRequest(WorkRequest):
+    method: Literal["direct"]
+    segments: Annotated[list[DirectSegment], Field(min_length=1, max_length=31)]
+
+
+class DailyRequest(WorkRequest):
+    method: Literal["daily"]
+    segments: Annotated[list[DailySegment], Field(min_length=1, max_length=31)]
+
+
+class WorkState(BaseModel):
+    source: dict
+    source_digest: Digest
+    segments: list[dict]
+    version: Version
+    saved: dict | None
+    direct: dict | None
+    stale: bool
+    closed: bool
+    journal_version: DraftVersion | None
+    confirmed: bool
+
+
+class TaxBandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    upper_irr: Rial | None
+    rate_bps: Rate
+
+
+class RulesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    effective_from: ISODate
+    effective_through: ISODate
+    evidence: Evidence
+    employee_bps: Rate
+    employer_bps: Rate
+    insurance_excluded_irr: Rial
+    insurance_cap_irr: Rial | None
+    tax_excluded_irr: Rial
+    tax_bands: Annotated[list[TaxBandRequest], Field(min_length=1, max_length=20)]
+    overtime_bps: Annotated[int, Field(ge=14_000, le=100_000, strict=True)]
+    bonus_irr: Rial
+    payment_due_date: ISODate | None
+
+    def values(self) -> calculation.Rules:
+        return calculation.Rules(
+            **self.model_dump(exclude={"tax_bands"}),
+            tax_bands=tuple(calculation.TaxBand(**row.model_dump()) for row in self.tax_bands),
+        )
+
+
+class CalculationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: DraftVersion
+    rules: RulesRequest
+
+
+class ConfirmRequest(CalculationRequest):
+    digest: Digest
+
+
+class CalculationOut(BaseModel):
+    work_version: DraftVersion
+    journal_version: DraftVersion | None
+    work: dict
+    policy: str
+    rules: RulesRequest
+    bases: dict[str, str]
+    breakdown: list[dict[str, str]]
+    amounts: dict[str, str]
+    digest: Digest
 
 
 class ComponentsRequest(BaseModel):
@@ -342,6 +458,54 @@ def save_attendance(
                 personnel.AttendanceInput(**body.model_dump()),
             )
         )
+
+
+@router.get("/monthly-work/{year}/{month}")
+def get_monthly_work(
+    company_id: uuid.UUID, employee_id: uuid.UUID, year: FiscalYear, month: FiscalMonth,
+    actor: CurrentActor,
+) -> WorkState:
+    with company_scope(actor, company_id) as (session, access):
+        return WorkState(**monthly.state(session, access, employee_id, year, month))
+
+
+@router.put("/monthly-work/{year}/{month}")
+def save_monthly_work(
+    company_id: uuid.UUID, employee_id: uuid.UUID, year: FiscalYear, month: FiscalMonth,
+    actor: CurrentActor,
+    body: Annotated[DirectRequest | DailyRequest, Field(discriminator="method")],
+) -> WorkState:
+    segment_type = monthly.Totals if isinstance(body, DirectRequest) else monthly.DailyCoverage
+    entry = monthly.Entry(
+        body.version, body.source_digest, body.evidence, body.method,
+        [segment_type(**row.model_dump()) for row in body.segments],
+    )
+    with company_scope(actor, company_id) as (session, access):
+        return WorkState(**monthly.save(session, access, employee_id, year, month, entry))
+
+
+@router.post("/monthly-work/{year}/{month}/preview")
+def preview_calculation(
+    company_id: uuid.UUID, employee_id: uuid.UUID, year: FiscalYear, month: FiscalMonth,
+    actor: CurrentActor, body: CalculationRequest,
+) -> CalculationOut:
+    with company_scope(actor, company_id) as (session, access):
+        result = monthly.preview(
+            session, access, employee_id, year, month, body.version, body.rules.values(),
+        )
+        return CalculationOut.model_validate(result)
+
+
+@router.post("/monthly-work/{year}/{month}/confirm")
+def confirm_monthly_work(
+    company_id: uuid.UUID, employee_id: uuid.UUID, year: FiscalYear, month: FiscalMonth,
+    actor: CurrentActor, body: ConfirmRequest,
+) -> PayslipOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _payslip(monthly.confirm(
+            session, access, employee_id, year, month, body.version, body.rules.values(),
+            body.digest,
+        ))
 
 
 @router.get("/payslips/{year}/{month}", response_model=PayslipOut)

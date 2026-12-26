@@ -1,5 +1,8 @@
 'use client';
 
+import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowCounterClockwise';
+import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowDownLeft';
+import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowUpRight';
 import { MoneyIcon } from '@phosphor-icons/react/dist/csr/Money';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useRouter } from 'next/navigation';
@@ -62,7 +65,14 @@ export function ChecksView() {
           <TableDownloadLinks path={`/api/companies/${id}/exports/treasury/checks`}
             query={new URLSearchParams([...query].filter(([key]) => key !== 'limit' && key !== 'offset'))} />
         </TableExchange>}
-        <Table stickyFirstColumn caption="چک‌ها" className="[&_table]:min-w-[700px]" serverFilters={{
+        <Table stickyFirstColumn caption="چک‌ها"
+          statistics={{ page: true, loading: result.loading, error: result.error, metrics: [
+            { label: 'تعداد چک‌ها', kind: 'count', icon: MoneyIcon },
+            { label: 'برگشتی', kind: 'count', icon: ArrowCounterClockwiseIcon, group: 'returned' },
+            { label: 'مبلغ اسمی دریافتی', kind: 'sum', icon: ArrowDownLeftIcon, group: 'receipt' },
+            { label: 'مبلغ اسمی پرداختی', kind: 'sum', icon: ArrowUpRightIcon, group: 'payment' },
+          ] }}
+          className="[&_table]:min-w-[700px]" serverFilters={{
           1: {
             value: direction === 'receipt' ? 'دریافتی' : direction === 'payment' ? 'پرداختی' : '',
             options: ['دریافتی', 'پرداختی'],
@@ -95,7 +105,7 @@ export function ChecksView() {
           <THead><tr><TH>شناسه چک</TH><TH>نوع</TH><TH>طرف حساب</TH><TH type="date">سررسید</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead>
           <tbody>
             {(result.data ?? []).slice(0, 50).map(row => (
-              <TR key={row.id} detail={`${base}/checks/${row.id}`}>
+              <TR key={row.id} statistics={{ groups: [row.direction, row.status], amountIrr: row.amount_irr }} detail={`${base}/checks/${row.id}`}>
                 <TD><TableDataLink href={`${base}/checks/${row.id}`}>
                   {row.number ? <bdi dir="ltr">{row.number}</bdi> : row.reference}
                 </TableDataLink></TD>

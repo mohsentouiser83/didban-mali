@@ -27,6 +27,30 @@ export function SaleInvoicePreparationForm({ scope, invoiceId, invoice, listPage
 
   return (
     <form noValidate onSubmit={editor.onSubmit} aria-busy={editor.busy} className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap justify-end gap-2">
+        {onCancel ? <Button variant="cancel" onClick={onCancel} disabled={editor.busy}>انصراف</Button> : null}
+        <Button type="submit" busy={editor.busy} disabled={editor.stale} busyLabel="در حال آماده‌سازی">آماده‌سازی پیش‌نویس سند</Button>
+      </div>
+      <FormMessage>{editor.formError}</FormMessage>
+      {editor.stale && editor.latest.loading ? <SkeletonRows rows={2} label="در حال بارگذاری نسخهٔ فعلی" /> : null}
+      {editor.stale && editor.latest.error ? (
+        <ErrorState message={errorMessage(editor.latest.error)} action={
+          <Button variant="secondary" onClick={editor.latest.reload}>تلاش دوباره</Button>
+        } />
+      ) : null}
+      {editor.stale && editor.latest.data?.status === 'draft' ? (
+        <VersionReview onAccept={editor.useLatest}>
+          <SaleInvoicePostingReview posting={editor.latest.data} scope={scope} listPage={listPage} />
+        </VersionReview>
+      ) : null}
+      {editor.stale && editor.latest.data?.status === 'posted' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <FormMessage tone="warning">فاکتور فروش ثبت قطعی شده است.</FormMessage>
+          <Button variant="secondary" onClick={() => {
+            if (editor.latest.data?.status === 'posted') onPrepared(editor.latest.data);
+          }}>مشاهدهٔ فاکتور ثبت‌شده</Button>
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField id="sale-invoice-preparation-billing_timing" label="زمان صدور فاکتور" required
           placeholder="انتخاب زمان صدور فاکتور" value={editor.billingTiming} disabled={editor.busy} error={editor.fieldErrors.billing_timing}
@@ -82,30 +106,6 @@ export function SaleInvoicePreparationForm({ scope, invoiceId, invoice, listPage
         <AmountField id="sale-invoice-preparation-discount" label="تخفیف کل فاکتور (ریال)" value={editor.discount} onValueChange={editor.setDiscount} error={editor.fieldErrors.discount}/>
         {invoice.lines.map((line)=><AmountField key={line.id} id={`sale-invoice-discount-${line.id}`} label={`تخفیف ${line.item_name} (ریال)`} value={editor.lineDiscounts[line.id]??'0'} onValueChange={(value)=>editor.setLineDiscounts((current)=>({...current,[line.id]:value}))}/>)}
         <TextField id="sale-invoice-preparation-discount_evidence" label="مستند تخفیف" value={editor.discountEvidence} onChange={(e)=>editor.setDiscountEvidence(e.target.value)} error={editor.fieldErrors.discount_evidence}/>
-      </div>
-      <FormMessage>{editor.formError}</FormMessage>
-      {editor.stale && editor.latest.loading ? <SkeletonRows rows={2} label="در حال بارگذاری نسخهٔ فعلی" /> : null}
-      {editor.stale && editor.latest.error ? (
-        <ErrorState message={errorMessage(editor.latest.error)} action={
-          <Button variant="secondary" onClick={editor.latest.reload}>تلاش دوباره</Button>
-        } />
-      ) : null}
-      {editor.stale && editor.latest.data?.status === 'draft' ? (
-        <VersionReview onAccept={editor.useLatest}>
-          <SaleInvoicePostingReview posting={editor.latest.data} scope={scope} listPage={listPage} />
-        </VersionReview>
-      ) : null}
-      {editor.stale && editor.latest.data?.status === 'posted' ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <FormMessage tone="warning">فاکتور فروش ثبت قطعی شده است.</FormMessage>
-          <Button variant="secondary" onClick={() => {
-            if (editor.latest.data?.status === 'posted') onPrepared(editor.latest.data);
-          }}>مشاهدهٔ فاکتور ثبت‌شده</Button>
-        </div>
-      ) : null}
-      <div className="flex flex-wrap justify-end gap-2">
-        {onCancel ? <Button variant="secondary" onClick={onCancel} disabled={editor.busy}>انصراف</Button> : null}
-        <Button type="submit" busy={editor.busy} disabled={editor.stale} busyLabel="در حال آماده‌سازی">آماده‌سازی پیش‌نویس سند</Button>
       </div>
     </form>
   );

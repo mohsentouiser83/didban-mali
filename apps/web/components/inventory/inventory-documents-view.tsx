@@ -1,5 +1,9 @@
 'use client';
 
+import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
+import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
+import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
+import { WarehouseIcon } from '@phosphor-icons/react/dist/csr/Warehouse';
 import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -45,6 +49,12 @@ export function InventoryDocumentsView({direction}: {direction: InventoryDirecti
       actions={<Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button>}/>
     <Panel className="space-y-4">
       <Table stickyFirstColumn
+        statistics={{ page: true, loading, error, metrics: [
+          { label: 'تعداد ردیف‌ها', kind: 'count', icon: ListBulletsIcon },
+          { label: 'کالاهای متمایز', kind: 'distinct', icon: PackageIcon, by: 'item' },
+          { label: 'انبارهای متمایز', kind: 'distinct', icon: WarehouseIcon, by: 'warehouse' },
+          { label: 'جمع ارزش', kind: 'sum', icon: CoinsIcon },
+        ] }}
         actions={direction === 'in' ? <OpeningInventoryImport onConfirmed={records.reload}/> : null}
         caption={`ردیف‌های قطعی ${title}`} emptyContent={empty} serverFilters={{ 0: {
         value: options.find(option => option.value === type)?.label ?? '',
@@ -52,8 +62,8 @@ export function InventoryDocumentsView({direction}: {direction: InventoryDirecti
         onChange: label => { setType(options.find(option => option.label === label)?.value ?? ''); setPage(0); },
       } }}>
         <THead><tr><TH>نوع سند</TH><TH>تاریخ</TH><TH>کالا</TH><TH>انبار</TH><TH>مقدار</TH><TH>ارزش (ریال)</TH><TH>مرجع سند</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
-        <tbody>{!loading && !error && records.data?.slice(0,25).map(row => <TR key={row.id}>
-          <TD><Badge tone="primary">{row.document_type === 'other' ? types.other : inventoryDocumentLabels[row.document_type]}</Badge></TD>
+        <tbody>{!loading && !error && records.data?.slice(0,25).map(row => <TR key={row.id} statistics={{ ids: { item: row.item_id, warehouse: row.warehouse_id }, amountIrr: row.value_irr }}>
+          <TD value={row.document_type === 'other' ? types.other : inventoryDocumentLabels[row.document_type]}><Badge tone="primary">{row.document_type === 'other' ? types.other : inventoryDocumentLabels[row.document_type]}</Badge></TD>
           <TD>{formatDate(row.document_date)}</TD><TD>{itemLabel(row.item_id)}</TD><TD>{warehouseLabel(row.warehouse_id)}</TD>
           <TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD>
           <TD><span dir="ltr" aria-label={row.source_document_id}>{row.source_document_id.slice(0,8)}</span></TD>

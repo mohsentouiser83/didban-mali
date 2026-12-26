@@ -5,11 +5,10 @@ import { InvoiceDetail } from './invoice-detail';
 
 import { useState } from 'react';
 import { FxRateFields } from './fx-rate-fields';
-import type { FxRate } from '@/lib/api/fx-rates';
 import { useRouter } from 'next/navigation';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
-import { Panel, PanelTitle } from '@/components/ui/panel';
+import { Panel } from '@/components/ui/panel';
 import { TextField, FormMessage } from '@/components/ui/field';
 import { AmountField } from '@/components/ui/amount-field';
 import { ReferenceField } from './reference-field';
@@ -17,98 +16,89 @@ import { SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows, EmptyState } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
-import { useInvoiceSubmit } from '@/hooks/use-invoice-draft';
+import { useServiceInvoiceDraft } from '@/hooks/use-service-invoice-draft';
+import { DocumentEntryLayout, DocumentEntryLines } from '@/components/ui/document-entry';
+import { InvoiceLine, InvoiceSummary, type InvoiceLayout } from './invoice-entry';
+import { toPersianDigits } from '@/lib/format';
 import { useFormSubmit } from '@/hooks/use-form-submit';
-import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
-import { accessApi } from '@/lib/api/access';
-import { chartApi } from '@/lib/api/chart';
-import { masterApi } from '@/lib/api/master-data';
-import { createServiceInvoice, purchaseInvoicePostingApi, tradeDocumentsApi, type TradeDocumentScope, type ServiceInvoiceInput } from '@/lib/api/trade-documents';
+import { purchaseInvoicePostingApi, tradeDocumentsApi, type TradeDocumentScope } from '@/lib/api/trade-documents';
 import { errorMessage } from '@/lib/api/messages';
-import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
-import { parseOrderDecimal } from '@/lib/trade-orders';
+import { journalDateToIso } from '@/lib/journal-format';
 import { PurchaseInvoicePostingReview } from './purchase-invoice-posting-review';
 import { orderIcons } from './order-icons';
 import { ConfirmDialog, Dialog, DialogPresence } from '@/components/ui/dialog';
 import { DocumentReturnsPanel } from './document-returns-panel';
 import { SettlementAdjustmentsPanel } from './settlement-adjustments-panel';
 import { InvoiceVatPanel } from '@/components/tax/invoice-vat-panel';
-import { useTradeOrder } from '@/hooks/use-trade-orders';
+import { orderLineLimit, useTradeOrder } from '@/hooks/use-trade-orders';
 
-function emptyLine() { return {key: crypto.randomUUID(), item_id: '', account_id: '', quantity: '1', unit_price_irr: ''}; }
-
-export function ServiceInvoiceEditor({ onBusy }: { onBusy: (busy: boolean) => void }) {
-  const {company: {company_id: id}, can, access} = useCompany();
-  const router = useRouter();
-  const path = `/companies/${id}/purchases/services`;
-  const [date, setDate] = useState(journalDateInput);
-  const [currency,setCurrency]=useState(''), [rate,setRate]=useState<FxRate|null>(null);
-  const [due, setDue] = useState('');
-  const [supplier, setSupplier] = useState('');
-  const [branch, setBranch] = useState('');
-  const [reference, setReference] = useState('');
-  const [basis, setBasis] = useState('');
-  const [vat, setVat] = useState('');
-  const [treatment, setTreatment] = useState('none');
-  const [lines, setLines] = useState(() => [emptyLine()]);
-  const parties = useResource(`service-parties:${id}`, signal=>masterApi.options(id,'counterparty',signal));
-  const services = useResource(`service-items:${id}`, signal=>masterApi.options(id,'service',signal));
-  const accounts = useResource(`service-accounts:${id}`, signal=>chartApi.accounts(id,{signal}));
-  const roles = useResource(`service-roles:${id}`, signal=>chartApi.roles(id,{signal}));
-  const branches = useResource(can('branches','view') ? `service-branches:${id}` : null, signal=>accessApi.listBranches(id,{signal}));
-  const key = useTradeDraftRequestKey();
-  const {busy, fieldErrors, formError, submit, reject} = useInvoiceSubmit('service-invoice', onBusy);
-  const allowedAccounts = (accounts.data??[]).filter(row=>row.is_active && row.level==='subsidiary' && row.normal_balance==='debit' && /^[1278]/.test(row.code) &&
-    (!row.detail1?.required || row.detail1.type==='counterparty') && (!row.detail2?.required || row.detail2.type==='counterparty') &&
-    !(roles.data??[]).some(role=>role.account_id===row.id && !['prepaid_expense','asset_under_construction'].includes(role.role)));
-  const serviceOptions = services.data ?? [];
-  function update(key: string, field: keyof Omit<ReturnType<typeof emptyLine>, 'key'>, value: string) {
-    setLines(current=>current.map(line=>line.key===key ? {...line,[field]:value} : line));
+export function ServiceInvoiceEditor({ onBusy, layout }: { onBusy: (busy: boolean) => void; layout: InvoiceLayout }) {
+  const { company: { company_id: id }, can } = useCompany();
+  const draft = useServiceInvoiceDraft(onBusy);
+  const { busy, fieldErrors, lines, services, currency, treatment, failure } = draft;
+  const prefix = 'service-invoice';
+  if (draft.loading) return <DocumentEntryLayout {...layout}><SkeletonRows /></DocumentEntryLayout>;
+  if (failure) return <DocumentEntryLayout {...layout}><ErrorState message={errorMessage(failure.error)}
+    action={<Button onClick={failure.reload}>تلاش مجدد</Button>} /></DocumentEntryLayout>;
+  if (!services.length || !draft.parties?.length || !draft.allowedAccounts.length || (draft.branchRequired && !draft.branchOptions.length)) {
+    return <DocumentEntryLayout {...layout}>
+      <EmptyState title="اطلاعات لازم برای ثبت فاکتور خدمات آماده نیست." description={[
+        !services.length && 'خدمتی تعریف نشده است.',
+        !draft.parties?.length && 'تأمین‌کننده‌ای در دسترس نیست.',
+        !draft.allowedAccounts.length && 'حساب معین مناسب خدمات در دسترس نیست.',
+        draft.branchRequired && !draft.branchOptions.length && 'شعبهٔ فعالی در دسترس نیست.',
+      ].filter(Boolean).join(' ')}
+        action={!services.length && can('items', 'create') ? <ButtonLink href={`/companies/${id}/settings/master-data/item`}>تعریف خدمت</ButtonLink> : undefined} />
+    </DocumentEntryLayout>;
   }
-  async function save() {
-    const documentDate = journalDateToIso(date), dueDate = due ? journalDateToIso(due) : null;
-    if (!documentDate) return reject({document_date:'تاریخ معتبر وارد کنید.'});
-    if (due && !dueDate) return reject({due_date:'تاریخ سررسید معتبر وارد کنید.'});
-    if(currency&&!rate)return reject({rate_version:'نسخه نرخ را انتخاب کنید.'});
-    if (!supplier) return reject({supplier_id:'تأمین‌کننده را انتخاب کنید.'});
-    if (access?.branch_scope==='selected' && !branch) return reject({branch_id:'شعبه را انتخاب کنید.'});
-    if (!reference.trim()) return reject({invoice_reference:'مرجع فاکتور را وارد کنید.'});
-    if (!basis.trim()) return reject({vat_basis:'مبنای مالیاتی را وارد کنید.'});
-    if (treatment!=='none' && (!parseOrderDecimal(vat,Boolean(currency)) || vat==='0')) return reject({[currency?"expected_vat_original":"expected_vat_irr"]:'مبلغ مالیات معتبر وارد کنید.'});
-    const entries: ServiceInvoiceInput['lines'] = [];
-    for (const [index,line] of lines.entries()) {
-      const quantity = parseOrderDecimal(line.quantity), price = parseOrderDecimal(line.unit_price_irr);
-      if (!line.item_id) return reject({[`lines.${index}.item_id`]:'خدمت را انتخاب کنید.'});
-      if (!line.account_id) return reject({[`lines.${index}.account_id`]:'حساب معین را انتخاب کنید.'});
-      if (!quantity || quantity==='0') return reject({[`lines.${index}.quantity`]:'مقدار مثبت وارد کنید.'});
-      if (!price || price==='0') return reject({[`lines.${index}.${currency?"unit_price_currency":"unit_price_irr"}`]:'قیمت مثبت وارد کنید.'});
-      entries.push({item_id:line.item_id,account_id:line.account_id,quantity,...(currency?{unit_price_currency:price}:{unit_price_irr:price})});
-    }
-    const body: ServiceInvoiceInput = {document_date:documentDate,branch_id:branch||null,supplier_id:supplier,lines:entries,...(currency&&rate?{currency_code:currency,rate_effective_date:rate.effective_date,rate_version:rate.version,rate_irr:rate.rate_irr,rate_source:rate.source}:{}),review:{version:null,invoice_reference:reference.trim(),due_date:dueDate,vat_basis:basis.trim(),no_vat_confirmed:treatment==='none',...(currency?{expected_vat_original:treatment==='none'?null:parseOrderDecimal(vat,Boolean(currency))}:{expected_vat_irr:treatment==='none'?null:parseOrderDecimal(vat,Boolean(currency))}),recoverable_vat_confirmed:treatment==='recoverable',nonrecoverable_vat_confirmed:treatment==='nonrecoverable'}};
-    const result = await submit(()=>createServiceInvoice(id,body,key(body)));
-    if (result) router.push(`${path}/${result.order_id}/${result.posting.invoice_id}`);
-  }
-  const resources = [parties,services,accounts,roles,branches];
-  const failure = resources.find(resource=>resource.error);
-  return <>
-    {resources.some(resource=>resource.loading) ? <SkeletonRows/> : failure ? <ErrorState message={errorMessage(failure.error)} action={<Button onClick={failure.reload}>تلاش مجدد</Button>}/> : <Panel className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-2"><ReferenceField id="service-invoice-supplier_id" label="تأمین‌کننده" required value={supplier} placeholder="انتخاب" kind="counterparty" records={parties.data} onChange={event=>setSupplier(event.target.value)} error={fieldErrors.supplier_id}/>
-      <SelectField id="service-invoice-branch_id" label="شعبه" value={branch} options={[...(access?.branch_scope==='all'?[{value:'',label:'شعبه مرکزی'}]:[{value:'',label:'انتخاب'}]),...(branches.data??[]).filter(row=>row.is_active&&(access?.branch_scope==='all'||access?.branch_ids.includes(row.id))).map(row=>({value:row.id,label:row.name}))]} onChange={event=>setBranch(event.target.value)} error={fieldErrors.branch_id}/>
-      <TextField id="service-invoice-document_date" label="تاریخ فاکتور" calendar required value={date} onChange={event=>{setDate(event.target.value);setRate(null);}} error={fieldErrors.document_date}/><TextField id="service-invoice-due_date" label="سررسید" calendar value={due} onChange={event=>setDue(event.target.value)} error={fieldErrors.due_date}/><TextField id="service-invoice-invoice_reference" label="مرجع فاکتور فروشنده" value={reference} required onChange={event=>setReference(event.target.value)} error={fieldErrors.invoice_reference}/></div>
-      <FxRateFields prefix="service-invoice" rateError={fieldErrors.rate_version} currency={currency} rate={rate} setCurrency={setCurrency} setRate={setRate} date={journalDateToIso(date)}/>
-      <PanelTitle actions={!serviceOptions.length && can('items','create') ? <ButtonLink href={`/companies/${id}/settings/master-data/item`}>تعریف خدمت</ButtonLink> : <Button variant="secondary" disabled={busy || lines.length>=100 || !serviceOptions.length} onClick={()=>setLines(current=>[...current,emptyLine()])}>افزودن ردیف</Button>}>اقلام خدمات</PanelTitle>
-      {!serviceOptions.length && <EmptyState title="هنوز خدمتی تعریف نشده است." />}
-      {lines.map((line,index)=><div key={line.key} className="grid gap-3 rounded-control border border-border p-3 md:grid-cols-2">
-        <ReferenceField id={`service-invoice-lines.${index}.item_id`} label="خدمت" required value={line.item_id} placeholder="انتخاب" kind="service" records={serviceOptions} onChange={event=>update(line.key,'item_id',event.target.value)} error={fieldErrors[`lines.${index}.item_id`]}/>
-        <SelectField id={`service-invoice-lines.${index}.account_id`} label="حساب معین" required value={line.account_id} placeholder="انتخاب" options={allowedAccounts.map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))} onChange={event=>update(line.key,'account_id',event.target.value)} error={fieldErrors[`lines.${index}.account_id`]||fieldErrors.service_account_id}/>
-        <AmountField id={`service-invoice-lines.${index}.quantity`} label="مقدار" required value={line.quantity} onValueChange={value=>update(line.key,'quantity',value)} error={fieldErrors[`lines.${index}.quantity`]}/>
-        <AmountField id={`service-invoice-lines.${index}.${currency?"unit_price_currency":"unit_price_irr"}`} label={`قیمت واحد (${currency||"ریال"})`} required value={line.unit_price_irr} onValueChange={value=>update(line.key,'unit_price_irr',value)} error={fieldErrors[`lines.${index}.unit_price_currency`]||fieldErrors[`lines.${index}.unit_price_irr`]}/>
-        {lines.length>1&&<Button variant="ghost" onClick={()=>setLines(current=>current.filter(row=>row.key!==line.key))}>حذف ردیف</Button>}
-      </div>)}
-      <div className="grid gap-3 md:grid-cols-2"><SelectField id="service-invoice-treatment" label="وضعیت ارزش افزوده" value={treatment} options={[{value:'none',label:'بدون ارزش افزوده'},{value:'recoverable',label:'قابل بازیافت'},{value:'nonrecoverable',label:'غیرقابل بازیافت'}]} onChange={event=>setTreatment(event.target.value)}/>{treatment!=='none'&&<AmountField id={`service-invoice-${currency?"expected_vat_original":"expected_vat_irr"}`} label={`مالیات ارزش افزوده (${currency||"ریال"})`} value={vat} onValueChange={setVat} error={fieldErrors.expected_vat_original||fieldErrors.expected_vat_irr}/>}<TextField id="service-invoice-vat_basis" label="مبنای مالیاتی" required value={basis} onChange={event=>setBasis(event.target.value)} error={fieldErrors.vat_basis}/></div>
-      <FormMessage>{formError}</FormMessage><Button busy={busy} onClick={()=>void save()}>آماده‌سازی پیش‌نویس فاکتور</Button>
-    </Panel>}
-  </>;
+  return <DocumentEntryLayout {...layout} form={{ id: prefix + '-form', busy, onSubmit: event => {
+    event.preventDefault();
+    if (!busy) void draft.save();
+  } }}>
+    <InvoiceSummary subtotal={draft.subtotal} currency={currency} date={draft.date} prefix={prefix}
+      onDate={draft.changeDate} error={fieldErrors.document_date} disabled={busy}>
+      <ReferenceField id={prefix + '-supplier_id'} label="تأمین‌کننده" required value={draft.supplier} placeholder="انتخاب"
+        className="bg-surface" kind="counterparty" records={draft.parties} disabled={busy}
+        onChange={event => draft.setSupplier(event.target.value)} error={fieldErrors.supplier_id} />
+      <SelectField id={prefix + '-branch_id'} label="شعبه" required={draft.branchRequired} value={draft.branch}
+        className="bg-surface" placeholder="انتخاب" disabled={busy} options={[
+          ...(!draft.branchRequired ? [{ value: '', label: 'شعبه مرکزی' }] : []),
+          ...draft.branchOptions.map(row => ({ value: row.id, label: row.name })),
+        ]} onChange={event => draft.setBranch(event.target.value)} error={fieldErrors.branch_id} />
+      <TextField id={prefix + '-invoice_reference'} label="مرجع فاکتور فروشنده" required value={draft.reference}
+        className="bg-surface" maxLength={120} disabled={busy} onChange={event => draft.setReference(event.target.value)} error={fieldErrors.invoice_reference} />
+      <TextField id={prefix + '-due_date'} label="سررسید" calendar value={draft.due} className="bg-surface"
+        disabled={busy} onChange={event => draft.setDue(event.target.value)} error={fieldErrors.due_date} />
+      <FxRateFields prefix={prefix} rateError={fieldErrors.rate_version} currency={currency} rate={draft.rate}
+        setCurrency={draft.changeCurrency} setRate={draft.setRate} date={journalDateToIso(draft.date)} inSummary disabled={busy} />
+    </InvoiceSummary>
+    <DocumentEntryLines id={prefix + '-lines'} title={`اقلام خدمات (${toPersianDigits(String(lines.length))})`}
+      error={fieldErrors.lines} add={{ label: 'افزودن خدمت', disabled: busy || lines.length >= orderLineLimit, onClick: draft.addLine }}>
+      {lines.map((line, index) => <InvoiceLine key={line.key} prefix={prefix} index={index} service
+        item={line.item_id} items={services} quantity={line.quantity} price={line.unit_price_irr} currency={currency}
+        busy={busy} errors={fieldErrors} onItem={id => draft.update(index, 'item_id', id)}
+        onQuantity={value => draft.update(index, 'quantity', value)} onPrice={value => draft.update(index, 'unit_price_irr', value)}
+        onRemove={lines.length > 1 ? () => draft.removeLine(index) : undefined}
+        extra={<SelectField id={`${prefix}-lines.${index}.account_id`} label="حساب معین" required
+          value={line.account_id} placeholder="انتخاب" disabled={busy}
+          options={draft.allowedAccounts.map(row => ({ value: row.id, label: `${row.code} · ${row.title}` }))}
+          onChange={event => draft.update(index, 'account_id', event.target.value)}
+          error={fieldErrors[`lines.${index}.account_id`] || fieldErrors.service_account_id} />} />)}
+    </DocumentEntryLines>
+    <Panel className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" aria-label="مالیات بر ارزش افزوده">
+      <SelectField id={prefix + '-treatment'} label="وضعیت ارزش افزوده" required value={treatment}
+        placeholder="انتخاب وضعیت" disabled={busy} options={[
+          { value: 'none', label: 'بدون ارزش افزوده' }, { value: 'recoverable', label: 'قابل بازیافت' },
+          { value: 'nonrecoverable', label: 'غیرقابل بازیافت' },
+        ]} onChange={event => draft.setTreatment(event.target.value)} error={fieldErrors.treatment} />
+      {treatment && treatment !== 'none' && <AmountField id={prefix + '-' + draft.vatField} required
+        label={`مالیات ارزش افزوده (${currency || 'ریال'})`} value={draft.vat} onValueChange={draft.setVat}
+        disabled={busy} error={fieldErrors.expected_vat_original || fieldErrors.expected_vat_irr} />}
+      <TextField id={prefix + '-vat_basis'} label="مبنای مالیاتی" required value={draft.basis}
+        maxLength={240} disabled={busy} onChange={event => draft.setBasis(event.target.value)} error={fieldErrors.vat_basis} />
+    </Panel>
+    <FormMessage>{draft.formError}</FormMessage>
+  </DocumentEntryLayout>;
 }
 
 export function ServiceInvoiceDetail({orderId,invoiceId}:{orderId:string;invoiceId:string}) {
@@ -147,6 +137,6 @@ export function ServiceInvoiceDetail({orderId,invoiceId}:{orderId:string;invoice
       ]}/>
     </>:<EmptyState title="پیش‌نویس فاکتور خدمات در دسترس نیست."/>}
     <DialogPresence>{confirm&&posting&&<ConfirmDialog open title="ثبت قطعی فاکتور خدمات" description={<PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={0} services/>} confirmLabel="تأیید و ثبت قطعی" error={formError} busy={busy} onCancel={()=>setConfirm(false)} onConfirm={()=>void approve()}/>}</DialogPresence>
-    <DialogPresence>{withdrawing&&<Dialog open title="ابطال پیش‌نویس فاکتور خدمات" onClose={()=>setWithdrawing(false)} footer={<Button busy={withdrawal.busy} onClick={()=>void withdraw()}>تأیید ابطال</Button>}><TextField id="service-withdraw-reason" label="علت ابطال" required value={reason} onChange={event=>setReason(event.target.value)} error={withdrawal.fieldErrors.reason}/><FormMessage>{withdrawal.formError}</FormMessage></Dialog>}</DialogPresence>
+    <DialogPresence>{withdrawing&&<Dialog open title="ابطال پیش‌نویس فاکتور خدمات" onClose={()=>setWithdrawing(false)} headerActions={<Button busy={withdrawal.busy} onClick={()=>void withdraw()}>تأیید ابطال</Button>}><TextField id="service-withdraw-reason" label="علت ابطال" required value={reason} onChange={event=>setReason(event.target.value)} error={withdrawal.fieldErrors.reason}/><FormMessage>{withdrawal.formError}</FormMessage></Dialog>}</DialogPresence>
   </>;
 }

@@ -37,7 +37,7 @@ export default async function CompanyLayout({
   return (
     <CompanyAccessProvider key={state.me.user.user_id + company.company_id} initialAccess={workspace?.access} company={company} userId={state.me.user.user_id}>
       <CompanyPeriodProvider initialPeriods={workspace?.periods ?? undefined}>
-        <AppHeader
+        <AssistantChat navigation={<WorkspaceNavigation />} header={<AppHeader
           user={state.me.user}
           activeCompany={company}
           navigation={<WorkspaceNavigation mobile />}
@@ -46,12 +46,9 @@ export default async function CompanyLayout({
             canCreate={state.me.user.is_installation_admin} allowManufacturing={process.env.DIDBAN_ENVIRONMENT !== 'production'} />}
           period={<><WorkspacePeriod /><WorkspaceReportDate /></>}
           actions={<><GlobalSearch /><SettingsMenu /></>}
-        />
-        <div className="grid items-start md:grid-cols-[auto_minmax(0,1fr)]">
-          <WorkspaceNavigation />
+        />}>
           <SettingsWorkspace>{children}</SettingsWorkspace>
-        </div>
-        <AssistantChat key={state.me.user.user_id} />
+        </AssistantChat>
       </CompanyPeriodProvider>
     </CompanyAccessProvider>
   );

@@ -23,12 +23,12 @@ export function usePayrollPeriod(transaction = false){
   const numericYear=Number(latinDigits(year));
   return {year,month,setYear:transaction?setYear:undefined,setMonth,numericYear,valid:/^\d{1,4}$/.test(latinDigits(year))&&numericYear>0};
 }
-export function PayrollPeriodFields({year,month,setYear,setMonth}:{year:string;month:number;setYear?: (value:string)=>void;setMonth:(value:number)=>void}){
-  return <div className="grid gap-3 sm:grid-cols-2">{setYear&&<TextField id="payroll-year" label="سال مالی" ltr value={year} onChange={event=>setYear(event.target.value)} inputMode="numeric"/>}<SelectField id="payroll-month" label="ماه دوره مالی" value={String(month)} onChange={event=>setMonth(Number(event.target.value))} options={Array.from({length:12},(_,i)=>({value:String(i+1),label:toPersianDigits(String(i+1))}))}/></div>;
+export function PayrollPeriodFields({year,month,setYear,setMonth,id="payroll-month"}:{id?:string;year:string;month:number;setYear?: (value:string)=>void;setMonth:(value:number)=>void}){
+  return <div className="grid gap-3 sm:grid-cols-2">{setYear&&<TextField id="payroll-year" label="سال مالی" ltr value={year} onChange={event=>setYear(event.target.value)} inputMode="numeric"/>}<SelectField id={id} label="ماه دوره مالی" value={String(month)} onChange={event=>setMonth(Number(event.target.value))} options={Array.from({length:12},(_,i)=>({value:String(i+1),label:toPersianDigits(String(i+1))}))}/></div>;
 }
 export function PayrollPosting({journal,onPost,onSaved}:{journal:Journal;onPost:()=>Promise<unknown>;onSaved:()=>void}){
   const [open,setOpen]=useState(false);
   const {busy,formError,submit}=useFormSubmit('payroll-post');
   async function post(){const result=await submit(onPost);if(result){setOpen(false);onSaved();}}
-  return <><Button icon={detailIcon('status')} onClick={()=>setOpen(true)}>تأیید و ثبت قطعی</Button><DialogPresence>{open&&<Dialog open title="تأیید ثبت قطعی سند حقوق" size="lg" onClose={()=>{if(!busy)setOpen(false);}} footer={<><Button variant="secondary" onClick={()=>setOpen(false)} disabled={busy}>انصراف</Button><Button busy={busy} onClick={post}>ثبت قطعی نسخه {toPersianDigits(String(journal.version))}</Button></>}><JournalPostingReview journal={journal}/><FormMessage>{formError}</FormMessage></Dialog>}</DialogPresence></>;
+  return <><Button icon={detailIcon('status')} onClick={()=>setOpen(true)}>تأیید و ثبت قطعی</Button><DialogPresence>{open&&<Dialog open title="تأیید ثبت قطعی سند حقوق" size="lg" onClose={()=>{if(!busy)setOpen(false);}} footer={<><Button variant="cancel" onClick={()=>setOpen(false)} disabled={busy}>انصراف</Button><Button busy={busy} onClick={post}>ثبت قطعی نسخه {toPersianDigits(String(journal.version))}</Button></>}><JournalPostingReview journal={journal}/><FormMessage>{formError}</FormMessage></Dialog>}</DialogPresence></>;
 }

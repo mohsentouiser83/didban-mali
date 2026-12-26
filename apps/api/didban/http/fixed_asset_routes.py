@@ -15,6 +15,7 @@ from didban.fixed_assets import (
     impairment_basis,
     impairments,
     production,
+    purchases,
     reconciliation,
     register,
     retirements,
@@ -132,6 +133,8 @@ class AssetOut(BaseModel):
     code: str
     name: str
     category_id: uuid.UUID
+    purchase_line_id: uuid.UUID | None
+    purchase_unit: int | None
     parent_asset_id: uuid.UUID | None
     serial_number: str | None
     location: str
@@ -165,6 +168,7 @@ class AssetOut(BaseModel):
 
 class PositionOut(BaseModel):
     asset: AssetOut
+    purchase: purchases.InvoiceSource | None
     as_of: date | None
     commissioning: CommissionOut | None
     custody: CustodyOut
@@ -353,6 +357,51 @@ def register_asset(company_id: uuid.UUID, body: AssetRequest, actor: CurrentActo
         )
 
 
+class PurchaseUnitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unit_number: Position
+    code: Code
+    name: Name
+    serial_number: ShortReference | None = None
+    location: Name
+    custodian: Name | None = None
+    cost_irr: Rial
+
+
+class PurchaseBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_journal_id: uuid.UUID
+    source_version: Version
+    digest: Digest
+    units: list[PurchaseUnitRequest] = Field(min_length=1, max_length=1000)
+
+
+_PURCHASE_UNITS = "/purchases/{order_id}/{invoice_id}/lines/{line_id}"
+
+
+@router.get(_PURCHASE_UNITS)
+def purchase_units(
+    company_id: uuid.UUID, order_id: uuid.UUID, invoice_id: uuid.UUID,
+    line_id: uuid.UUID, actor: CurrentActor,
+) -> purchases.Batch:
+    with company_scope(actor, company_id) as (session, access):
+        return purchases.get_batch(session, access, order_id, invoice_id, line_id)
+
+
+@router.post(_PURCHASE_UNITS)
+def complete_purchase_units(
+    company_id: uuid.UUID, order_id: uuid.UUID, invoice_id: uuid.UUID,
+    line_id: uuid.UUID, body: PurchaseBatchRequest, actor: CurrentActor,
+) -> purchases.Batch:
+    with company_scope(actor, company_id) as (session, access):
+        return purchases.complete(
+            session, access, order_id, invoice_id, line_id,
+            source_journal_id=body.source_journal_id, source_version=body.source_version,
+            digest=body.digest,
+            rows=[purchases.UnitInput(**row.model_dump()) for row in body.units],
+        )
+
+
 @router.get("/{asset_id}", response_model=PositionOut)
 def asset_position(
     company_id: uuid.UUID,
@@ -373,6 +422,7 @@ def asset_position(
         allowance = assessment.impairment_irr if assessment is not None else 0
         return PositionOut(
             asset=AssetOut.from_record(row),
+            purchase=purchases.invoice_source(session, access, row),
             as_of=as_of,
             commissioning=_commissioning(service) if service is not None else None,
             custody=(

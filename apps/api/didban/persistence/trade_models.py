@@ -50,6 +50,7 @@ class TradeOrderLine(Base):
     order_id: Mapped[uuid.UUID] = _uuid()
     position: Mapped[int] = mapped_column(Integer)
     item_id: Mapped[uuid.UUID] = _uuid()
+    asset_category_id: Mapped[uuid.UUID | None] = _uuid()
     item_name: Mapped[str] = mapped_column(String(200))
     unit: Mapped[str] = mapped_column(String(40))
     quantity: Mapped[Decimal] = mapped_column(Numeric)

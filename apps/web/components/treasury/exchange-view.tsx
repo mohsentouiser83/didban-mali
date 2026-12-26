@@ -1,8 +1,14 @@
 'use client';
 
+import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
+import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
+import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
+import { GlobeIcon } from '@phosphor-icons/react/dist/csr/Globe';
+import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
+import { TrendDownIcon } from '@phosphor-icons/react/dist/csr/TrendDown';
+import { TrendUpIcon } from '@phosphor-icons/react/dist/csr/TrendUp';
 import { SectionTabs, TabContent } from '@/components/ui/section-tabs';
 
-import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { AmountField } from '@/components/ui/amount-field';
@@ -13,6 +19,7 @@ import { TreasuryRegisterNavigation } from './treasury-register-navigation';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField, ViewTabs } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import type { ListStatistics } from '@/components/ui/list-statistics';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
 import { TableDataLink } from '@/components/ui/table-data-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -28,6 +35,11 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
 import type { Journal } from '@/lib/api/journals';
+
+function revaluationRow(row: { currency_code: string; before_irr: string; after_irr: string }) {
+  const change = BigInt(row.after_irr) - BigInt(row.before_irr);
+  return { ids: { currency: row.currency_code }, groups: [change > 0n ? 'increase' : change < 0n ? 'decrease' : 'unchanged'] };
+}
 
 function limitation(value:string){
   const [code,detail]=value.split(':',2);
@@ -49,6 +61,12 @@ export function ExchangeView(){
   const {busy,formError,submit,clearErrors}=useFormSubmit('revaluation'),toast=useToast();
   const rows=preview.data?.closing_positions?.length?preview.data.closing_positions:preview.data?.lines??[];
   const positions=preview.data?.positions??[];
+  const revaluationStatistics: ListStatistics = { metrics: [
+    { label: 'تعداد ردیف‌ها', kind: 'count', icon: ListBulletsIcon },
+    { label: 'ارزهای متمایز', kind: 'distinct', icon: CurrencyCircleDollarIcon, by: 'currency' },
+    { label: 'افزایش ارزش', kind: 'count', icon: TrendUpIcon, group: 'increase' },
+    { label: 'کاهش ارزش', kind: 'count', icon: TrendDownIcon, group: 'decrease' },
+  ] };
   const hasChanges=kind==='invoices'?(preview.data?.lines?.length??0)>0:positions.some(row=>row.before_irr!==row.after_irr);
   const canPrepare=can('treasury','create')&&can('journals','create')&&hasChanges&&!preview.data?.limitations.length;
   async function prepare(){
@@ -71,8 +89,8 @@ export function ExchangeView(){
         </div>
         <TabContent value={kind} className="grid gap-4">{preview.loading?<SkeletonRows/>:preview.error?<ErrorState message={errorMessage(preview.error)} action={<Button onClick={preview.reload}>تلاش مجدد</Button>}/>:preview.data&&<>
         {preview.data.limitations.length>0&&<ul className="grid gap-2 rounded-control bg-warning-soft p-3 text-warning text-sm">{preview.data.limitations.map(value=><li key={value}>{limitation(value)}</li>)}</ul>}
-        {kind==='invoices'?<Table stickyFirstColumn caption="مانده‌های ارزی مطالبات و بدهی‌ها" emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40}/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[700px]"><THead><tr><TH>مبنا</TH><TH>مانده ارز</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل (ریال)</TH><TH>ارزش پس از تسعیر (ریال)</TH><TH>تفاوت</TH></tr></THead><tbody>{rows.map((row,index)=><TR key={`${row.invoice_id}:${index}`} detail={`/companies/${id}/journals/${row.invoice_journal_id}`}><TD><TableDataLink href={`/companies/${id}/journals/${row.invoice_journal_id}`}>{row.supplier_credit?'مطالبه از تأمین‌کننده':row.customer_credit?'اعتبار مشتری':row.direction==='receipt'?'مطالبه':'بدهی'}</TableDataLink></TD><TD>{toPersianDigits(row.original_open)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount(row.delta_irr)}</TD></TR>)}</tbody></Table>:
-        <Table stickyFirstColumn caption="مانده بانک و صندوق ارزی" emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40}/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[680px]"><THead><tr><TH>حساب</TH><TH>مانده ارزی</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل</TH><TH>ارزش پس از تسعیر</TH><TH>تفاوت</TH></tr></THead><tbody>{positions.map((row,index)=><TR key={`${row.instrument_id}:${index}`}><TD>{[...(instruments.data??[]),...(cash.data??[])].find(x=>x.id===row.instrument_id)?.name??'—'}</TD><TD>{toPersianDigits(row.original_balance)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount((BigInt(row.after_irr)-BigInt(row.before_irr)).toString())}</TD></TR>)}</tbody></Table>}
+        {kind==='invoices'?<Table stickyFirstColumn caption="مانده‌های ارزی مطالبات و بدهی‌ها" statistics={revaluationStatistics} emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40}/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[700px]"><THead><tr><TH>مبنا</TH><TH>مانده ارز</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل (ریال)</TH><TH>ارزش پس از تسعیر (ریال)</TH><TH>تفاوت</TH></tr></THead><tbody>{rows.map((row,index)=><TR key={`${row.invoice_id}:${index}`} statistics={revaluationRow(row)} detail={`/companies/${id}/journals/${row.invoice_journal_id}`}><TD><TableDataLink href={`/companies/${id}/journals/${row.invoice_journal_id}`}>{row.supplier_credit?'مطالبه از تأمین‌کننده':row.customer_credit?'اعتبار مشتری':row.direction==='receipt'?'مطالبه':'بدهی'}</TableDataLink></TD><TD>{toPersianDigits(row.original_open)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount(row.delta_irr)}</TD></TR>)}</tbody></Table>:
+        <Table stickyFirstColumn caption="مانده بانک و صندوق ارزی" statistics={revaluationStatistics} emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40}/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[680px]"><THead><tr><TH>حساب</TH><TH>مانده ارزی</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل</TH><TH>ارزش پس از تسعیر</TH><TH>تفاوت</TH></tr></THead><tbody>{positions.map((row,index)=><TR key={`${row.instrument_id}:${index}`} statistics={revaluationRow(row)}><TD>{[...(instruments.data??[]),...(cash.data??[])].find(x=>x.id===row.instrument_id)?.name??'—'}</TD><TD>{toPersianDigits(row.original_balance)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount((BigInt(row.after_irr)-BigInt(row.before_irr)).toString())}</TD></TR>)}</tbody></Table>}
         {!hasChanges&&!preview.data.limitations.length&&<p className="text-sm text-muted">تعدیلی برای این مبنا لازم نیست.</p>}
         {canPrepare&&<Button className="justify-self-start" busy={busy} onClick={prepare}>آماده‌سازی پیش‌نویس تسعیر</Button>}
         <FormMessage>{formError}</FormMessage>
@@ -91,7 +109,13 @@ function RatesPanel(){
   const options=(currencies.data??[]).filter(row=>row.code!=='IRR');
   return <Panel className="grid gap-3">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>نرخ‌های ثبت‌شده ارز</PanelTitle><ButtonLink href={`/companies/${id}/settings/currencies`}>تعریف ارز و منبع نرخ</ButtonLink>{options.length>0&&can('company_settings','edit')&&<Button onClick={()=>setCreating(true)}>ثبت نرخ</Button>}</div>
-    {rates.loading||currencies.loading?<SkeletonRows/>:rates.error?<ErrorState message={errorMessage(rates.error)} action={<Button onClick={rates.reload}>تلاش مجدد</Button>}/>:currencies.error?<ErrorState message={errorMessage(currencies.error)} action={<Button onClick={currencies.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="سوابق نرخ ارز"><THead><tr><TH type="options">ارز</TH><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data?.map(row=><TR key={`${row.currency_code}:${row.effective_date}:${row.version}`}><TD>{row.currency_code}</TD><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
+    {rates.loading||currencies.loading?<SkeletonRows/>:rates.error?<ErrorState message={errorMessage(rates.error)} action={<Button onClick={rates.reload}>تلاش مجدد</Button>}/>:currencies.error?<ErrorState message={errorMessage(currencies.error)} action={<Button onClick={currencies.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="سوابق نرخ ارز"
+        statistics={{ metrics: [
+          { label: 'تعداد نرخ‌ها', kind: 'count', icon: ChartLineIcon },
+          { label: 'ارزهای متمایز', kind: 'distinct', icon: CurrencyCircleDollarIcon, by: 'currency' },
+          { label: 'منابع نرخ', kind: 'distinct', icon: GlobeIcon, by: 'source' },
+          { label: 'تاریخ‌های اثر', kind: 'distinct', icon: CalendarDotsIcon, by: 'date' },
+        ] }}><THead><tr><TH type="options">ارز</TH><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data?.map(row=><TR key={`${row.currency_code}:${row.effective_date}:${row.version}`} statistics={{ ids: { currency: row.currency_code, source: row.source, date: row.effective_date } }}><TD>{row.currency_code}</TD><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
     <DialogPresence>{creating&&<RateCreateDialog currencies={options} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);rates.reload();}}/>}</DialogPresence>
   </Panel>;
 }

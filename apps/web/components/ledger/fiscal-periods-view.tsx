@@ -220,7 +220,7 @@ export function CreatePeriodDialog({ companyId, currentYear, onClose, onSaved }:
         />
         <FormMessage>{formError}</FormMessage>
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button variant="secondary" onClick={onClose} disabled={busy}>انصراف</Button>
+          <Button variant="cancel" onClick={onClose} disabled={busy}>انصراف</Button>
           <Button type="submit" busy={busy} busyLabel="در حال ساخت">ساخت دوره</Button>
         </div>
       </form>
@@ -290,7 +290,7 @@ export function PeriodLockDialog({
         />
         <FormMessage>{reloadFailed ? 'دریافت وضعیت تازهٔ دوره انجام نشد.' : formError}</FormMessage>
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button variant="secondary" onClick={onClose} disabled={busy} data-initial-focus>انصراف</Button>
+          <Button variant="cancel" onClick={onClose} disabled={busy} data-initial-focus>انصراف</Button>
           <Button
             type="submit"
             variant={isClosed ? 'destructive' : 'primary'}

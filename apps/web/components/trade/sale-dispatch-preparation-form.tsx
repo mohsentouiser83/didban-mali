@@ -75,7 +75,7 @@ export function SaleDispatchPreparationForm({ scope, dispatchId, listPage, initi
         </div>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
-        {onCancel ? <Button variant="secondary" onClick={onCancel} disabled={editor.busy}>انصراف</Button> : null}
+        {onCancel ? <Button variant="cancel" onClick={onCancel} disabled={editor.busy}>انصراف</Button> : null}
         <Button type="submit" busy={editor.busy} disabled={editor.stale} busyLabel="در حال آماده‌سازی">آماده‌سازی پیش‌نویس سند</Button>
       </div>
     </form>

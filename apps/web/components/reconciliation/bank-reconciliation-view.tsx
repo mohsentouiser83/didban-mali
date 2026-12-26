@@ -1,5 +1,9 @@
 'use client';
 
+import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { CircleHalfIcon } from '@phosphor-icons/react/dist/csr/CircleHalf';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
 import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useState } from 'react';
@@ -66,13 +70,19 @@ export function BankReconciliationView() {
       {can('reconciliation','export') && (!through || iso) && !records.loading && !records.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/reconciliation/bank-lines`} query={query}/></TableExchange>}
       {Boolean(accounts.error) && <ErrorState message={errorMessage(accounts.error)} action={<Button onClick={accounts.reload}>تلاش مجدد</Button>} />}
       <Table stickyFirstColumn caption="تراکنش‌های بانکی"
+        statistics={{ loading: records.loading, error: records.error, metrics: [
+          { label: 'تعداد تراکنش‌ها', kind: 'count', icon: ArrowsLeftRightIcon },
+          { label: 'تطبیق کامل', kind: 'count', icon: CheckCircleIcon, group: 'matched' },
+          { label: 'تطبیق‌نیافته', kind: 'count', icon: WarningCircleIcon, group: 'unmatched' },
+          { label: 'تطبیق جزئی', kind: 'count', icon: CircleHalfIcon, group: 'partial' },
+        ] }}
         serverFilters={{
           0: { value: accountOptions.find(row => row.id === account)?.label ?? '', options: accountOptions.map(row => row.label), onChange: value => setAccount(accountOptions.find(row => row.label === value)?.id ?? '') },
           1: { condition: { query: through, operator: 'max' }, maximumOnly: true, onConditionChange: filter => setThrough(filter.query), validate: filter => filter.query && !journalDateToIso(filter.query) ? 'تاریخ معتبر وارد کنید.' : undefined },
           6: { value: status ? labels[status as BankLineStatus] : '', options: Object.values(labels), onChange: value => setStatus(Object.entries(labels).find(([, label]) => label === value)?.[0] ?? '') },
         }} emptyContent={records.loading ? <SkeletonRows /> : records.error ? <ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>} /> : <EmptyState icon={<BankIcon size={40} />} title={account || status || through ? 'تراکنشی مطابق فیلتر نیست' : 'صورت‌حساب بانکی ثبت نشده است'}/> }>
           <THead><tr><TH type="options">حساب بانکی</TH><TH type="date">تاریخ</TH><TH>شناسه و شرح</TH><TH>مبلغ</TH><TH>تطبیق‌شده</TH><TH>مانده</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">بررسی</span></TH></tr></THead>
-          <tbody>{(records.data ?? []).map((row) => <TR key={row.id}>
+          <tbody>{(records.data ?? []).map((row) => <TR key={row.id} statistics={{ groups: [row.status] }}>
             <TD>{name(row.bank_account_id)}</TD><TD>{formatDate(row.value_date)}</TD>
             <TD><div>{row.description}</div><bdi className="text-xs text-muted">{row.external_id}</bdi></TD>
             <TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{formatOrderAmount(row.matched_irr)}</TD>

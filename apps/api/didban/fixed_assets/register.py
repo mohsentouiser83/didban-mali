@@ -22,6 +22,7 @@ from didban.persistence.fixed_asset_models import (
     FixedAsset,
     FixedAssetCategory,
     FixedAssetCustody,
+    FixedAssetPurchaseUnit,
     FixedAssetRetirement,
     FixedAssetService,
 )
@@ -442,6 +443,28 @@ def register(
     _require_register_action(access, action)
     classification = category(session, access, values.category_id)
     source = _locked_source(session, access, values.source_journal_id)
+    if source.journal.purchase_invoice_id and session.scalar(
+        select(FixedAssetPurchaseUnit.unit_number).where(
+            FixedAssetPurchaseUnit.company_id == access.company_id,
+            FixedAssetPurchaseUnit.source_journal_id == source.id,
+            FixedAssetPurchaseUnit.cost_position == values.cost_position,
+        ).limit(1)
+    ):
+        raise InvalidInputError(
+            "complete the asset records from the purchase invoice", field_name="cost_position"
+        )
+    return register_from_source(session, access, values, classification, source)
+
+
+def register_from_source(
+    session: Session,
+    access: CompanyAccess,
+    values: AssetInput,
+    classification: FixedAssetCategory,
+    source: journals.JournalRecord,
+    *,
+    unit: FixedAssetPurchaseUnit | None = None,
+) -> FixedAsset:
     if values.parent_asset_id is not None:
         parent = asset(session, access, values.parent_asset_id)
         lock(session, f"didban.fixed_asset.activity:{access.company_id}:{parent.id}")
@@ -500,6 +523,8 @@ def register(
         id=uuid.uuid4(),
         company_id=access.company_id,
         category_id=classification.id,
+        purchase_line_id=unit.invoice_line_id if unit else None,
+        purchase_unit=unit.unit_number if unit else None,
         parent_asset_id=values.parent_asset_id,
         code=code,
         name=required_text(values.name, "name", maximum=200),

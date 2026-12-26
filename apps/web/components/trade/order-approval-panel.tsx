@@ -96,7 +96,7 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
       {order.status === 'draft' && canApprove ? <Button icon={detailIcon('status')} className="self-end" onClick={() => { clearErrors(); setReason(''); setOpen(true); }}>بازبینی و تأیید سفارش</Button> : null}
     </> : null}
     <Dialog open={open} onClose={() => { if (!busy) setOpen(false); }} title="تأیید نسخهٔ سفارش"
-      footer={<><Button variant="secondary" disabled={busy} onClick={() => setOpen(false)} data-initial-focus>انصراف</Button>
+      footer={<><Button variant="cancel" disabled={busy} onClick={() => setOpen(false)} data-initial-focus>انصراف</Button>
         <Button busy={busy} busyLabel="در حال تأیید" disabled={!review.data || cannotApproveBudget || (purchase && (warehouses.loading || (requiresException && !assessment?.exception_budget_digest)))} onClick={() => void approve()}>تأیید سفارش</Button></>}>
       <div className="flex flex-col gap-4">
         <p>نسخهٔ {toPersianDigits(String(order.version))} · {order.counterparty_name} · {formatOrderAmount(order.subtotal_irr)}</p>

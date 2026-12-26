@@ -6,6 +6,7 @@ export type QuantitySource={unit:string|null;quantity:string;barcode:string|null
 export type QuantityEvidence={unit:string;quantity:string;barcode:string|null;base_unit:string;base_quantity_per_unit:string;profile_version:number};
 
 export type OrderLine = OrderLineInput & {
+  asset_category_id?: string | null;
   id: string;
   position: number;
   item_name: string;

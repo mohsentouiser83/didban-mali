@@ -1,4 +1,7 @@
 'use client';
+import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
+import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
+import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
 import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -43,7 +46,13 @@ function LiquidityPosition({ iso }: { iso: string }) {
     {!permitted?<ErrorState message="برای مشاهده نقدینگی، دسترسی گزارش‌ها، مغایرت‌گیری، بانک و صندوق لازم است."/>:position.loading?<SkeletonRows/>:position.error?<ErrorState message={errorMessage(position.error)} action={<Button onClick={position.reload}>تلاش مجدد</Button>}/>:position.data&&<>
       <CashSummary position={position.data}/><Coverage limits={position.data.coverage_limits}/>
       <Panel className="grid gap-3"><PanelTitle>حساب‌های نقدی</PanelTitle>
-      {<Table stickyFirstColumn caption="مانده حساب‌های نقدی" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<WalletIcon size={40}/>} title="حساب نقدی یافت نشد"/>}><THead><tr><TH>حساب</TH><TH>مانده (ریال)</TH><TH>وجه مسدود</TH><TH>وضعیت</TH><TH>مغایرت‌گیری</TH><TH>آخرین تأیید و مدرک</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{position.data.accounts.length ? position.data.accounts.map(row=><TR key={row.instrument_id}><TD>{row.name}<p className="text-xs text-muted">{row.kind==='bank_account'?'بانک':'صندوق'} · {row.currency_code??'—'}</p></TD><TD>{money(row.current_balance_irr)}</TD><TD>{money(row.verification?.restricted_irr)}</TD><TD>{liquidityLabel(row.status)}</TD><TD>{row.reconciliation_status?liquidityLabel(row.reconciliation_status):'—'}</TD><TD>{row.verification? <>{formatDate(row.verification.balance_date)}<p className="text-xs text-muted">{row.verification.evidence}</p></>:'—'}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.name}`} actions={[...(iso&&row.currency_code==='IRR'&&can('treasury','approve')&&can('payroll','view') ? [{ id: 'approve', label: "تأیید مانده", onSelect: ()=>setVerifying(row) }] : [])]}/></TD></TR>) : null}</tbody></Table>}
+      {<Table stickyFirstColumn caption="مانده حساب‌های نقدی"
+        statistics={{ metrics: [
+          { label: 'تعداد حساب‌ها', kind: 'count', icon: WalletIcon },
+          { label: 'حساب‌های بانکی', kind: 'count', icon: BankIcon, group: 'bank_account' },
+          { label: 'صندوق‌ها', kind: 'count', icon: CashRegisterIcon, group: 'cash_box' },
+          { label: 'ماندهٔ تأییدشده', kind: 'count', icon: SealCheckIcon, group: 'verified' },
+        ] }} className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<WalletIcon size={40}/>} title="حساب نقدی یافت نشد"/>}><THead><tr><TH>حساب</TH><TH>مانده (ریال)</TH><TH>وجه مسدود</TH><TH>وضعیت</TH><TH>مغایرت‌گیری</TH><TH>آخرین تأیید و مدرک</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{position.data.accounts.length ? position.data.accounts.map(row=><TR key={row.instrument_id} statistics={{ groups: [row.kind, row.status] }}><TD>{row.name}<p className="text-xs text-muted">{row.kind==='bank_account'?'بانک':'صندوق'} · {row.currency_code??'—'}</p></TD><TD>{money(row.current_balance_irr)}</TD><TD>{money(row.verification?.restricted_irr)}</TD><TD>{liquidityLabel(row.status)}</TD><TD>{row.reconciliation_status?liquidityLabel(row.reconciliation_status):'—'}</TD><TD>{row.verification? <>{formatDate(row.verification.balance_date)}<p className="text-xs text-muted">{row.verification.evidence}</p></>:'—'}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.name}`} actions={[...(iso&&row.currency_code==='IRR'&&can('treasury','approve')&&can('payroll','view') ? [{ id: 'approve', label: "تأیید مانده", onSelect: ()=>setVerifying(row) }] : [])]}/></TD></TR>) : null}</tbody></Table>}
       </Panel>
     </>}
     <DialogPresence>{verifying&&iso&&<VerifyDialog row={verifying} date={iso} onClose={()=>setVerifying(null)} onSaved={()=>{setVerifying(null);position.reload();}}/>}</DialogPresence>

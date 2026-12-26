@@ -1,6 +1,9 @@
 'use client';
 
+import { CalculatorIcon } from '@phosphor-icons/react/dist/csr/Calculator';
 import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -38,6 +41,12 @@ export function CashOperationsView() {
       {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)}
         action={<Button onClick={list.reload}>تلاش مجدد</Button>} /> :
         <Table stickyFirstColumn searchScope="all" caption={title}
+          statistics={{ metrics: [
+            { label: 'تعداد شمارش‌ها', kind: 'count', icon: CalculatorIcon },
+            { label: 'صندوق‌های متمایز', kind: 'distinct', icon: CashRegisterIcon, by: 'cashbox' },
+            { label: 'بدون اختلاف', kind: 'count', icon: CheckCircleIcon, group: 'balanced' },
+            { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },
+          ] }}
           emptyContent={<EmptyState icon={<CashRegisterIcon size={40} />} title="شمارشی ثبت نشده است" />}>
           <THead><tr>
             <TH>مرجع</TH><TH>تاریخ</TH><TH>صندوق</TH><TH>مبلغ شمارش</TH>
@@ -45,14 +54,14 @@ export function CashOperationsView() {
             <TH>وضعیت</TH>
           </tr></THead>
           <tbody>{list.data?.map(row => {
-            return <TR key={row.id} detail={`${base}/${row.id}`}>
+            return <TR key={row.id} statistics={{ groups: [row.status], ids: { cashbox: row.scope_id } }} detail={`${base}/${row.id}`}>
               <TD><TableDataLink href={`${base}/${row.id}`}>{row.reference}</TableDataLink></TD>
               <TD>{formatDate(row.document_date)}</TD>
               <TD>{row.scopeName ?? '—'}</TD>
               <TD className="whitespace-nowrap">{formatOrderAmount(row.payload.amount_irr)}</TD>
               <TD>{comparisonAmount(row.payload.book_irr)}</TD>
               <TD>{comparisonAmount(row.payload.difference_irr)}</TD>
-              <TD><Badge tone={row.status === 'posted' || row.status === 'balanced' ? 'success' : row.status === 'draft' ? 'warning' : 'neutral'}>
+              <TD value={documentStatusLabels[row.status]}><Badge tone={row.status === 'posted' || row.status === 'balanced' ? 'success' : row.status === 'draft' ? 'warning' : 'neutral'}>
                 {documentStatusLabels[row.status]}
               </Badge></TD>
             </TR>;

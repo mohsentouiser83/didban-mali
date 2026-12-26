@@ -1,4 +1,8 @@
 'use client';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
+import { PathIcon } from '@phosphor-icons/react/dist/csr/Path';
+import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
+import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -62,14 +66,20 @@ function BudgetScopeView(){
     <PageHeader icon={<ChartPieSliceIcon size={24}/>} title="بودجه و تعهدات خرید" actions={<Button onClick={()=>setDialog({})}>{can('budgets','create')||can('budgets','edit')?'بررسی و تعریف بودجه':'بررسی بودجه'}</Button>}/>
     <TableToolbarScope><Panel className="grid gap-3">
       <TableExchange>{can('budgets', 'create')&&<WorkbookImportButton kind="purchase-budgets" title="ورود سناریوی بودجه خرید" label="ورود بودجه از اکسل" onConfirmed={register.reload}/>}</TableExchange>
-      <Table stickyFirstColumn caption="نسخه‌های بودجه خرید" searchScope="all" emptyContent={register.loading?<SkeletonRows/>:register.error?<ErrorState message={errorMessage(register.error)} action={<Button onClick={register.reload}>تلاش مجدد</Button>}/>:<EmptyState title="بودجه‌ای در این سال مالی تعریف نشده است."/>}>
+      <Table stickyFirstColumn caption="نسخه‌های بودجه خرید"
+        statistics={{ loading: register.loading, error: register.error, metrics: [
+          { label: 'تعداد نسخه‌ها', kind: 'count', icon: StackIcon },
+          { label: 'مصوب جاری', kind: 'count', icon: SealCheckIcon, group: 'current' },
+          { label: 'مصوب پیشین', kind: 'count', icon: ClockCounterClockwiseIcon, group: 'previous' },
+          { label: 'سناریو', kind: 'count', icon: PathIcon, group: 'scenario' },
+        ] }} searchScope="all" emptyContent={register.loading?<SkeletonRows/>:register.error?<ErrorState message={errorMessage(register.error)} action={<Button onClick={register.reload}>تلاش مجدد</Button>}/>:<EmptyState title="بودجه‌ای در این سال مالی تعریف نشده است."/>}>
         <THead><tr><TH type="options">شعبه</TH><TH type="options">پروژه</TH><TH type="options">مرکز هزینه</TH><TH>نسخه</TH><TH type="amount">سقف بودجه</TH><TH type="options">قاعده مازاد</TH><TH type="options">وضعیت</TH><TH>مدرک</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
         <tbody>{!register.loading&&!register.error&&register.data?.flatMap(({scope,versions})=>{
           const active=versions.find(row=>row.approval);
-          return versions.map(row=><TR key={`${row.budget_id}:${row.version}`} detail={() => setViewing(row)}>
+          return versions.map(row=><TR key={`${row.budget_id}:${row.version}`} statistics={{ groups: [row.version === active?.version ? 'current' : row.approval ? 'previous' : 'scenario'] }} detail={() => setViewing(row)}>
             <TD>{branchLabel(scope)}</TD><TD>{projectLabel(scope)}</TD><TD>{centerLabel(scope)}</TD>
             <TD><TableDataButton onClick={()=>setViewing(row)}>نسخه {toPersianDigits(String(row.version))}</TableDataButton></TD><TD>{amount(row.limit_irr)}</TD><TD>{policyLabels[row.overrun_policy]}</TD>
-            <TD><Badge tone={row.version===active?.version?'success':row.approval?'neutral':'warning'}>{row.version===active?.version?'مصوب جاری':row.approval?'مصوب پیشین':'سناریو'}</Badge></TD><TD>{row.evidence}</TD>
+            <TD value={row.version === active?.version ? 'مصوب جاری' : row.approval ? 'مصوب پیشین' : 'سناریو'}><Badge tone={row.version===active?.version?'success':row.approval?'neutral':'warning'}>{row.version===active?.version?'مصوب جاری':row.approval?'مصوب پیشین':'سناریو'}</Badge></TD><TD>{row.evidence}</TD>
             <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${branchLabel(scope)}، ${projectLabel(scope)}، نسخه ${toPersianDigits(String(row.version))}`} actions={[{ id: 'review', label: "بررسی بودجه", onSelect: ()=>setDialog({scope}) }, ...(!row.approval&&(!active||row.version>active.version)&&can('budgets','approve') ? [{ id: 'approve', label: "تأیید نسخه", onSelect: ()=>setApproving({scope,version:row}) }] : [])]}/></TD>
           </TR>);
         })}</tbody>

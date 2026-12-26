@@ -268,7 +268,7 @@ function EditSeriesDialog({
         </div>}
         <FormMessage>{formError}</FormMessage>
         <div className="flex justify-end gap-3">
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
+          <Button variant="cancel" onClick={onClose} disabled={busy}>
             انصراف
           </Button>
           <Button type="submit" disabled={!series} busy={busy} busyLabel="در حال ذخیره" icon={<CheckIcon size={18} aria-hidden />}>

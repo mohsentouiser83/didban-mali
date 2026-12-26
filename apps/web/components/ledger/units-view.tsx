@@ -149,7 +149,7 @@ function UnitDialog({ companyId, parent, child, onClose, onSaved }: {
           hint={`هر ۱ ${name.trim() || 'واحد فرعی'} برابر با ${quantity && quantity !== '0' ? formatOrderQuantity(quantity) : '…'} ${parent.name} است.`} />}
         <FormMessage>{formError}</FormMessage>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={onClose}>انصراف</Button>
+          <Button variant="cancel" disabled={busy} onClick={onClose}>انصراف</Button>
           <Button type="submit" busy={busy} busyLabel="در حال ذخیره">ذخیره</Button>
         </div>
       </form>

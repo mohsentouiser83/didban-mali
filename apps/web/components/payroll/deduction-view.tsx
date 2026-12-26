@@ -1,4 +1,8 @@
 'use client';
+import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
+import { HourglassIcon } from '@phosphor-icons/react/dist/csr/Hourglass';
+import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
+import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
 import { DetailActions, detailIcon } from '@/components/ui/detail';
 import { TableDownloadMenu } from '@/components/ui/workbook-export-link';
 import { useState } from 'react';
@@ -54,12 +58,18 @@ function DeductionPeriod({kind}: {kind: DeductionKind}){
     <PageHeader icon={<FileTextIcon size={24}/>} title={kind==='insurance'?'فهرست بیمه حقوق':'فهرست مالیات حقوق'}
       actions={<Button onClick={()=>setPreviewing(true)}>تهیه فهرست</Button>}/>
     <Panel>
-      <Table stickyFirstColumn caption="سوابق کسورات حقوق" searchScope="all" emptyContent={history.loading?<SkeletonRows/>:history.error?<ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>}/>:<EmptyState icon={<FileTextIcon size={40}/>} title="فهرستی در این سال مالی ذخیره نشده است"/>}>
+      <Table stickyFirstColumn caption="سوابق کسورات حقوق"
+        statistics={{ loading: history.loading, error: history.error, metrics: [
+          { label: 'تعداد نسخه‌ها', kind: 'count', icon: StackIcon },
+          { label: 'تأیید‌شده', kind: 'count', icon: SealCheckIcon, group: 'approved' },
+          { label: 'در انتظار تأیید', kind: 'count', icon: HourglassIcon, group: 'pending' },
+          { label: 'ماه‌های پوشش‌داده‌شده', kind: 'distinct', icon: CalendarDotsIcon, by: 'month' },
+        ] }} searchScope="all" emptyContent={history.loading?<SkeletonRows/>:history.error?<ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>}/>:<EmptyState icon={<FileTextIcon size={40}/>} title="فهرستی در این سال مالی ذخیره نشده است"/>}>
         <THead><tr><TH type="options">ماه دوره مالی</TH><TH type="options">شعبه</TH><TH>زمان ایجاد</TH><TH type="amount">بدهی ثبت‌شده</TH><TH type="options">وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
-        <tbody>{!history.loading&&!history.error&&history.data?.map(row=><TR key={row.id} detail={`/companies/${id}/payroll/deductions/${row.id}`}>
+        <tbody>{!history.loading&&!history.error&&history.data?.map(row=><TR key={row.id} detail={`/companies/${id}/payroll/deductions/${row.id}`} statistics={{ groups: [row.approved_at ? 'approved' : 'pending'], ids: { month: String(row.fiscal_month) } }}>
           <TD>{toPersianDigits(String(row.fiscal_month))}</TD><TD>{row.branch_name??(row.branch_id?'شعبه نامشخص':'بدون شعبه')}</TD>
           <TD>{formatDateTime(row.created_at)}</TD><TD>{formatOrderAmount(row.liability_irr)}</TD>
-          <TD><Badge tone={row.approved_at?'success':'neutral'}>{row.approved_at?'تأیید‌شده':'در انتظار تأیید'}</Badge></TD>
+          <TD value={row.approved_at ? 'تأیید‌شده' : 'در انتظار تأیید'}><Badge tone={row.approved_at?'success':'neutral'}>{row.approved_at?'تأیید‌شده':'در انتظار تأیید'}</Badge></TD>
           <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات فهرست ماه ${toPersianDigits(String(row.fiscal_month))}، ${row.branch_name??'همه'}`} actions={[{ id: 'view', label: "مشاهده نسخه", href: `/companies/${id}/payroll/deductions/${row.id}` }]}/></TD>
         </TR>)}</tbody>
       </Table>

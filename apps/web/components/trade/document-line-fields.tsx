@@ -47,9 +47,10 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
   const candidates = references.filter(({ line: reference }) => reference.order_line_id === line.order_line_id);
   const available = candidates.some(({ line: reference }) => !selectedMatches.has(reference.id) && availableMatchQuantity(reference));
 
-  return (
-    <section aria-label={`ردیف ${row}`} className="space-y-4 rounded-control border border-border p-3">
-      <div className="grid min-w-0 items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
+  const fields = <>
+      <div className={invoice
+        ? 'grid min-w-0 items-start gap-2 sm:grid-cols-2 @min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]'
+        : 'grid min-w-0 items-start gap-3 md:grid-cols-2 xl:grid-cols-3'}>
         <SelectField id={`trade-document-${field}.order_line_id`} label={`ردیف سفارش ${row}`}
           icon={<PackageIcon size={16} />} required placeholder="انتخاب ردیف سفارش" value={line.order_line_id}
           options={itemOptions} disabled={editor.busy} error={editor.fieldErrors[`${field}.order_line_id`]}
@@ -108,6 +109,8 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
         <Button variant="secondary" aria-label={`حذف ردیف ${row}`} icon={<TrashIcon aria-hidden size={16} />}
           disabled={editor.busy} onClick={() => editor.removeLine(index)}>حذف ردیف</Button>
       ) : null}
-    </section>
-  );
+  </>;
+  return invoice
+    ? <li className="space-y-2 py-2 [&_:is(button,input)]:scroll-mt-28">{fields}</li>
+    : <section aria-label={`ردیف ${row}`} className="space-y-4 rounded-control border border-border p-3">{fields}</section>;
 }

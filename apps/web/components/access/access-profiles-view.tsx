@@ -60,7 +60,7 @@ export function AccessProfilesView() {
       {editing && !catalog.data && (
         catalog.loading ? <SkeletonRows rows={3} /> : <ErrorState message={errorMessage(catalog.error)}
           action={<><Button onClick={catalog.reload} variant="secondary">تلاش دوباره</Button>
-            <Button onClick={() => setEditing(null)} variant="secondary">انصراف</Button></>} />
+            <Button onClick={() => setEditing(null)} variant="cancel">انصراف</Button></>} />
       )}
       {!editing && <Panel>
         {profiles.loading && profiles.data === undefined ? <SkeletonRows rows={4} />
@@ -165,7 +165,7 @@ function ProfileForm({ profile, catalog, readOnly, onSaved, onCancel }: {
         {formError ? <FormMessage tone="danger">{formError}</FormMessage> : null}
         <div className="flex flex-wrap gap-2">
           {!readOnly ? <Button type="submit" disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ دسترسی'}</Button> : null}
-          <Button onClick={onCancel} type="button" disabled={busy} variant="secondary">{readOnly ? 'بستن' : 'انصراف'}</Button>
+          <Button onClick={onCancel} type="button" disabled={busy} variant={readOnly ? 'secondary' : 'cancel'}>{readOnly ? 'بستن' : 'انصراف'}</Button>
         </div>
       </form>
     </Panel>

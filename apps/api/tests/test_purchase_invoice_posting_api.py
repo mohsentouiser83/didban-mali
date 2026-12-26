@@ -80,6 +80,8 @@ def _invoice_evidence(reference: str, *, due_date: str | None = None) -> dict:
 
 
 def _remap_clearing_account(books: TradeDrafts) -> None:
+    from tests.journal_helpers import seed_account_role
+
     chart = f"{books.base}/chart-of-accounts"
     response = books.manager.get(f"{chart}/accounts")
     assert response.status_code == 200, response.text
@@ -96,12 +98,7 @@ def _remap_clearing_account(books: TradeDrafts) -> None:
             },
         )
     )
-    _ok(
-        books.manager.put(
-            f"{chart}/roles/goods_received_not_invoiced",
-            json={"account_id": account["id"], "version": 1},
-        )
-    )
+    seed_account_role(books.base, account["id"], "goods_received_not_invoiced", version=1)
 
 
 def _stored_effects(
@@ -468,3 +465,129 @@ def test_invoice_from_existing_receipt_accepts_inline_costs(books: TradeDrafts) 
     assert len(result) == 1 and result[0]["amount_irr"] == "25"
     changed = {**body, "costs": [{**body["costs"][0], "amount_irr": "26"}]}
     _reject(_submit(manager, path, changed, "existing-inline"), "idempotency_key", status=409)
+
+
+def _asset_purchase(books: TradeDrafts, *, mixed: bool = False) -> tuple[dict, str]:
+    manager, base = books.manager, books.base
+    order = _ok(manager.get(books.documents.removesuffix("/documents")))
+    accounts = {
+        row["code"]: row["id"] for row in _ok(manager.get(f"{base}/chart-of-accounts/accounts"))
+    }
+    category = _created(manager.post(f"{base}/fixed-assets/categories", json={
+        "code": "EQ", "name": "Equipment", "cost_account_id": accounts["20104"],
+        "accumulated_account_id": accounts["20203"], "expense_account_id": accounts["80206"],
+    }))
+    item = order["lines"][0]["item_id"]
+    line = {"item_id": item, "quantity": "3", "unit_price_irr": "110",
+            "unit_discount": "10", "asset_category_id": category["id"]}
+    body = {
+        "document_date": "2026-12-14", "branch_id": books.north,
+        "counterparty_id": order["counterparty_id"], "lines": [line],
+    }
+    if mixed:
+        body["warehouse_id"] = books.warehouse
+        body["lines"].append({"item_id": item, "quantity": "2", "unit_price_irr": "200"})
+    direct = f"{base}/trade/purchase/direct-invoices"
+    _reject(_submit(manager, direct, {**body, "lines": [
+        {**line, "quantity": "1.5"},
+    ]}, "fraction"), "lines.0.quantity")
+    result = _created(_submit(manager, direct, body, "asset-bill"))
+    assert _created(_submit(manager, direct, body, "asset-bill")) == result
+    invoice = result["invoice"]
+    documents = f"{base}/trade/purchase/orders/{result['order_id']}/documents"
+    asset = invoice["lines"][0]
+    assert asset["asset_category_id"] == category["id"]
+    assert asset["available_match_quantity"] is None
+    _reject(_submit(manager, f"{documents}/movement", _document(
+        books.warehouse, _line(asset["order_line_id"], "3"),
+    ), "asset-receipt"), "lines.0.order_line_id")
+    return result, f"{documents}/invoice/{invoice['id']}/posting"
+
+
+def test_purchase_units_reserve_the_exact_debit_and_register_atomically(books: TradeDrafts) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    manager, base = books.manager, books.base
+    result, path = _asset_purchase(books)
+    invoice = result["invoice"]
+    line = invoice["lines"][0]
+    register = f"{base}/fixed-assets"
+    units = f"{register}/purchases/{result['order_id']}/{invoice['id']}/lines/{line['id']}"
+    review = _ok(manager.put(path, json=_invoice_evidence("ASSET-BILL")))
+    assert manager.get(units).status_code == 409
+    assert manager.post(f"{path}/post", json={**_approval(review), "version": 2}).status_code == 409
+    posted = _ok(manager.post(f"{path}/post", json=_approval(review)))
+    assert posted["outstanding_irr"] == "300"
+    assert _ok(manager.post(f"{path}/post", json=_approval(review))) == posted
+    assert not _layers(books)
+    assert _ok(manager.get(register)) == []
+    draft = _ok(manager.get(units))
+    assert [row["cost_irr"] for row in draft["units"]] == ["100"] * 3
+    assert all(not row["asset_id"] for row in draft["units"])
+    _reject(manager.post(register, json={
+        "code": "manual", "name": "Equipment", "location": "Office",
+        "category_id": line["asset_category_id"], "source_journal_id": posted["journal_id"],
+        "cost_position": 1, "cost_irr": "300", "evidence": "Invoice",
+        "acquired_on": invoice["document_date"], "basis": "acquired",
+    }), "cost_position")
+    payload = {key: draft[key] for key in ("source_version", "source_journal_id", "digest")}
+    payload["units"] = [
+        {**{key: value for key, value in row.items() if key != "asset_id"},
+         "code": f"EQ-{index}", "location": "Office", "cost_irr": cost}
+        for index, (row, cost) in enumerate(zip(draft["units"], ("99", "100", "101"), strict=True))
+    ]
+    stale = manager.post(units, json={**payload, "source_version": 2})
+    _reject(stale, "source_version", status=409)
+    _reject(manager.post(units, json={**payload, "units": payload["units"][:2]}), "units")
+    payload["units"][2]["cost_irr"] = "102"
+    _reject(manager.post(units, json=payload), "units")
+    payload["units"][2]["cost_irr"] = "101"
+    payload["units"][2]["code"] = "EQ-1"
+    _reject(manager.post(units, json=payload), "units.2.code", status=409)
+    assert _ok(manager.get(register)) == []
+    payload["units"][2]["code"] = "EQ-2"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, replay = pool.map(lambda _: _ok(manager.post(units, json=payload)), range(2))
+    assert first == replay == _ok(manager.get(units))
+    assert len({row["asset_id"] for row in first["units"]}) == 3
+    assets = _ok(manager.get(register))
+    assert [row["cost_irr"] for row in assets] == ["99", "100", "101"]
+    assert {row["purchase_line_id"] for row in assets} == {line["id"]}
+    position = _ok(manager.get(f"{register}/{assets[0]['id']}"))
+    assert position["purchase"] == {
+        "order_id": result["order_id"], "invoice_id": invoice["id"], "line_id": line["id"],
+    }
+    assert position["commissioning"] is None and position["accumulated_irr"] == "0"
+    assert _trial(books)["20104"] == ("300", "0")
+    payload["units"][0]["location"] = "Other"
+    assert manager.post(units, json=payload).status_code == 409
+
+
+def test_mixed_purchase_matches_only_stock_and_capitalizes_asset_vat(books: TradeDrafts) -> None:
+    from tests.test_tax_api import _approve_rule, _rule
+
+    manager = books.manager
+    result, path = _asset_purchase(books, mixed=True)
+    asset, goods = result["invoice"]["lines"]
+    _ok(_approve_rule(books, _rule(books)))
+    evidence = {
+        **_invoice_evidence("MIXED-BILL"), "no_vat_confirmed": False, "expected_vat_irr": "70",
+        "recoverable_vat_confirmed": True, "nonrecoverable_vat_line_ids": [asset["id"]],
+    }
+    assert manager.put(path, json=evidence).status_code == 422
+    documents = path.split("/invoice/")[0]
+    receipt = _created(_submit(manager, f"{documents}/movement", _document(
+        books.warehouse, _line(goods["order_line_id"], "2", (goods["id"], "2")),
+    ), "goods-receipt"))
+    posting = f"{documents}/movement/{receipt['id']}/posting"
+    received = _ok(manager.put(posting, json=_preparation(receipt, "400")))
+    _ok(manager.post(f"{posting}/post", json=_approval(received)))
+    review = _ok(manager.put(path, json=evidence))
+    posted = _ok(manager.post(f"{path}/post", json=_approval(review)))
+    assert posted["payable_irr"] == "770"
+    asset_debits = [
+        row["amount_irr"] for row in posted["entries"] if row["account_code"] == "20104"
+    ]
+    assert asset_debits == ["330"]
+    assert len(_layers(books)) == 1
+    assert not posted["lines"][0]["matches"] and posted["lines"][1]["matches"]

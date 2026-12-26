@@ -1,11 +1,16 @@
 'use client';
 
+import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowDownLeft';
+import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowUpRight';
+import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
+import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
+import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
 import { useState } from 'react';
 import { useOpenItemsRegister } from '@/hooks/use-settlement-registers';
 import { DialogPresence } from '@/components/ui/dialog';
-import { CreateSettlement } from './settlement-workspace';
+import { CreateSettlement } from './settlement-entry';
 import { FinanceRowActions } from '@/components/finance-work/finance-row-actions';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -24,7 +29,7 @@ import type { OrderKind } from '@/lib/api/trade-orders';
 export function OpenItemsView({ kind }: { kind?: OrderKind }) {
   const { company: { company_id: id }, can } = useCompany();
   const scope = kind ? (kind === 'sale' ? 'receipt' : 'payment') : undefined;
-  const { directions, result, asOf, query, rows, totals, party, setParty, partyOptions, invoice, setInvoice } =
+  const { directions, result, asOf, query, rows, party, setParty, partyOptions, invoice, setInvoice } =
     useOpenItemsRegister(scope);
   const [creating, setCreating] = useState<(typeof rows)[number]>();
   const canFollowUp = can('reports', 'create');
@@ -42,12 +47,6 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
     <PageHeader icon={<ReceiptIcon size={24} />} title={title} />
     {result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)}
       action={<Button onClick={result.reload}>تلاش مجدد</Button>} /> : <>
-      <dl className="flex flex-wrap gap-3">
-        {totals.map(({ direction, amount }) => <div key={direction} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-panel bg-surface px-4 py-3 max-sm:basis-full">
-          <dt className="text-sm text-muted">{direction === 'receipt' ? 'جمع مطالبات باز' : 'جمع بدهی‌های باز'}</dt>
-          <dd className="break-all font-semibold tabular-nums">{amount === null ? 'نامشخص' : formatOrderAmount(amount)}</dd>
-        </div>)}
-      </dl>
       <TableToolbarScope>
         <Panel className="flex flex-col gap-4">
           {can('settlements', 'create') && <TableExchange>
@@ -61,7 +60,17 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
               label={direction === 'receipt' ? 'مطالبات باز' : 'بدهی‌های باز'}
               path={`/api/companies/${id}/exports/settlements/${direction}/open-items`} />)}
           </TableExchange>}
-          <Table stickyFirstColumn caption={title} searchScope="all" actions={actions}
+          <Table assistantRows stickyFirstColumn caption={title} searchScope="all" actions={actions}
+            statistics={{ metrics: [
+              { label: 'تعداد مانده‌های باز', kind: 'count', icon: ListBulletsIcon },
+              directions.includes('receipt')
+                ? { label: 'جمع مطالبات باز', kind: 'sum', group: 'receipt', icon: ArrowDownLeftIcon }
+                : { label: 'سررسیدگذشته', kind: 'count', group: 'overdue', icon: ClockIcon },
+              directions.includes('payment')
+                ? { label: 'جمع بدهی‌های باز', kind: 'sum', group: 'payment', icon: ArrowUpRightIcon }
+                : { label: 'سررسیدگذشته', kind: 'count', group: 'overdue', icon: ClockIcon },
+              { label: 'طرف‌های حساب', kind: 'distinct', icon: UsersIcon, by: 'party' },
+            ] }}
             serverFilters={{ 0: {
               value: partyOptions.find(row => row.id === party)?.label ?? '',
               options: partyOptions.map(row => row.label),
@@ -78,7 +87,9 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
               const { direction } = row;
               const kind = direction === 'receipt' ? 'sale' : 'purchase';
               const invoicePath = `${tradeOrderPath(id, kind)}/${row.order_id}/documents/invoice/${row.invoice_id}`;
-              return <TR key={`${direction}:${row.invoice_id}`} detail={row.order_id ? invoicePath : undefined}>
+              return <TR key={`${direction}:${row.invoice_id}`}
+                statistics={{ groups: [direction, row.days_overdue !== null && row.days_overdue > 0 ? 'overdue' : 'other'], amountIrr: row.open_irr, ids: { party: row.counterparty_id } }}
+                detail={row.order_id ? invoicePath : undefined}>
                 <TD className="font-medium">{row.counterparty_name}</TD>
                 <TD>{direction === 'receipt' ? 'طلب' : 'بدهی'}</TD>
                 <TD>{row.order_id ? <TableDataLink href={invoicePath}>{row.invoice_reference}</TableDataLink> : <bdi>{row.invoice_reference}</bdi>}</TD>
@@ -107,7 +118,7 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
       </TableToolbarScope>
     </>}
     <DialogPresence>
-      {creating && canCreate && directions.includes(creating.direction) && <CreateSettlement
+      {creating && canCreate && directions.includes(creating.direction) && <CreateSettlement embedded
         direction={creating.direction} initialParty={creating.counterparty_id} onClose={() => setCreating(undefined)}
         onCreated={() => setCreating(undefined)} />}
     </DialogPresence>

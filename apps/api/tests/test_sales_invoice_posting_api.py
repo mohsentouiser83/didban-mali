@@ -121,11 +121,7 @@ def _remap_unbilled(books: TradeDrafts) -> None:
             },
         )
     )
-    _ok(
-        books.manager.put(
-            f"{chart}/roles/unbilled_sales", json={"account_id": account["id"], "version": 1}
-        )
-    )
+    seed_account_role(books.base, account["id"], "unbilled_sales", version=1)
 
 
 def _check_exact_permission(

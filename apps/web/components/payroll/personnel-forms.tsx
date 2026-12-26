@@ -13,7 +13,8 @@ import { attendanceLabels, rialValid,wageLabels } from './payroll-shared';
 
 export function AgreementDialog({person,previous,onClose,onSaved}:{person:string;previous?:Agreement;onClose:()=>void;onSaved:()=>void}){
   const {company:{company_id:id}}=useCompany();
-  const [values,setValues]=useState<AgreementInput>({version:previous?.version??0,reference:previous?.reference??'',signed_on:journalDateInput(),effective_from:journalDateInput(),effective_through:previous?.effective_through?journalDateInput(previous.effective_through):null,job_title:previous?.job_title??'',workplace:previous?.workplace??'',wage_basis:previous?.wage_basis??'monthly',base_wage_irr:previous?.base_wage_irr??'',working_terms:previous?.working_terms??'',additional_terms:previous?.additional_terms??null,evidence:''});
+  const [day,setDay]=useState(String(previous?.wage_day_minutes??(previous?'':440)));
+  const [values,setValues]=useState<AgreementInput>({version:previous?.version??0,reference:previous?.reference??'',signed_on:journalDateInput(),effective_from:journalDateInput(),effective_through:previous?.effective_through?journalDateInput(previous.effective_through):null,job_title:previous?.job_title??'',workplace:previous?.workplace??'',wage_basis:previous?.wage_basis??'monthly',base_wage_irr:previous?.base_wage_irr??'',fixed_benefits_irr:previous?.fixed_benefits_irr??'',wage_day_minutes:null,working_terms:previous?.working_terms??'',additional_terms:previous?.additional_terms??null,evidence:''});
   const form=useFormSubmit('agreement');
   function set<K extends keyof AgreementInput>(field:K,value:AgreementInput[K]){setValues(old=>({...old,[field]:value}));}
   async function save(){
@@ -22,13 +23,18 @@ export function AgreementDialog({person,previous,onClose,onSaved}:{person:string
     if(!signed)errors.signed_on='تاریخ معتبر وارد کنید.';if(!start)errors.effective_from='تاریخ معتبر وارد کنید.';
     if(values.effective_through&&(!end||(start&&end<start)))errors.effective_through='تاریخ پایان معتبر وارد کنید.';
     if(!rialValid(values.base_wage_irr)||BigInt(values.base_wage_irr)<=0n)errors.base_wage_irr='مبلغ مثبت ریالی وارد کنید.';
+    if(!rialValid(values.fixed_benefits_irr??''))errors.fixed_benefits_irr='مبلغ مزایا را وارد کنید. برای قرارداد بدون مزایا صفر وارد کنید.';
+    const minutes=Number(latinDigits(day));
+    if(!/^\d+$/.test(latinDigits(day))||minutes<1||minutes>1440)errors.wage_day_minutes='بین ۱ تا ۱۴۴۰ دقیقه وارد کنید.';
     if(Object.keys(errors).length||!signed||!start){form.reject(errors);return;}
-    const result=await form.submit(()=>payrollApi.saveAgreement(id,person,{...values,signed_on:signed,effective_from:start,effective_through:end,additional_terms:values.additional_terms?.trim()||null}));if(result)onSaved();
+    const result=await form.submit(()=>payrollApi.saveAgreement(id,person,{...values,wage_day_minutes:minutes,signed_on:signed,effective_from:start,effective_through:end,additional_terms:values.additional_terms?.trim()||null}));if(result)onSaved();
   }
   return <Dialog open title={previous?'ثبت نسخه جدید قرارداد':'ثبت قرارداد استخدام'} size="lg" onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>ثبت قرارداد</Button>}><div className="grid gap-3 sm:grid-cols-2">
     {([['reference','شماره قرارداد'],['signed_on','تاریخ امضا (شمسی)'],['effective_from','شروع اعتبار (شمسی)'],['effective_through','پایان اعتبار (شمسی)'],['job_title','عنوان شغلی'],['workplace','محل کار']] as const).map(([field,label])=><TextField key={field} id={`agreement-${field}`} required={field!=='effective_through'} label={label} value={values[field]??''} onChange={event=>set(field,event.target.value)} error={form.fieldErrors[field]} maxLength={field==='reference'?120:200}/>)}
     <SelectField id="agreement-wage_basis" label="مبنای مزد" value={values.wage_basis} onChange={event=>set('wage_basis',event.target.value as AgreementInput['wage_basis'])} options={Object.entries(wageLabels).map(([value,label])=>({value,label}))}/>
     <AmountField id="agreement-base_wage_irr" label="مزد پایه (ریال)" required value={values.base_wage_irr} onValueChange={value=>set('base_wage_irr',value)} error={form.fieldErrors.base_wage_irr}/>
+    <AmountField id="agreement-fixed_benefits_irr" label="مزایای ثابت ۳۰ روز (ریال)" required value={values.fixed_benefits_irr??''} onValueChange={value=>set('fixed_benefits_irr',value)} error={form.fieldErrors.fixed_benefits_irr}/>
+    <TextField id="agreement-wage_day_minutes" label="مبنای مزد روزانه (دقیقه)" required ltr inputMode="numeric" value={day} onChange={event=>setDay(event.target.value)} error={form.fieldErrors.wage_day_minutes}/>
     <div className="sm:col-span-2 grid gap-3"><TextAreaField id="agreement-working_terms" label="شرایط کار" required value={values.working_terms} maxLength={1000} onChange={event=>set('working_terms',event.target.value)} error={form.fieldErrors.working_terms}/><TextAreaField id="agreement-additional_terms" label="سایر شرایط" value={values.additional_terms??''} maxLength={1000} onChange={event=>set('additional_terms',event.target.value)} error={form.fieldErrors.additional_terms}/><TextAreaField id="agreement-evidence" label="مدرک قرارداد" required value={values.evidence} maxLength={240} onChange={event=>set('evidence',event.target.value)} error={form.fieldErrors.evidence}/><FormMessage>{form.formError}</FormMessage></div>
   </div></Dialog>;
 }

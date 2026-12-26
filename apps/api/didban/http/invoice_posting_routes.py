@@ -74,6 +74,7 @@ class InvoicePostingMatchOut(BaseModel):
 
 class InvoicePostingLineOut(BaseModel):
     invoice_line_id: uuid.UUID
+    asset_category_id: uuid.UUID | None = None
     item_name: str
     unit: str
     quantity: str

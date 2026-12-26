@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, Integer, Numeric, String
+from sqlalchemy import Date, Integer, Numeric, SmallInteger, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -62,6 +62,8 @@ class EmploymentAgreement(Base):
     workplace: Mapped[str] = mapped_column(String(200))
     wage_basis: Mapped[str] = mapped_column(String(10))
     base_wage_irr: Mapped[Decimal] = mapped_column(Numeric)
+    fixed_benefits_irr: Mapped[Decimal | None] = mapped_column(Numeric)
+    wage_day_minutes: Mapped[int | None] = mapped_column(Integer)
     working_terms: Mapped[str] = mapped_column(String(1000))
     additional_terms: Mapped[str | None] = mapped_column(String(1000))
     evidence: Mapped[str] = mapped_column(String(240))
@@ -82,6 +84,21 @@ class PayrollAttendance(Base):
     paid_leave_minutes: Mapped[int] = mapped_column(Integer)
     unpaid_leave_minutes: Mapped[int] = mapped_column(Integer)
     evidence: Mapped[str] = mapped_column(String(240))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class MonthlyWork(Base):
+    __tablename__ = "payroll_monthly_work_versions"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    employee_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    fiscal_month: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    branch_id: Mapped[uuid.UUID | None] = _uuid()
+    method: Mapped[str] = mapped_column(String(10))
+    snapshot: Mapped[dict] = mapped_column(JSONB)
     created_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _created()
 

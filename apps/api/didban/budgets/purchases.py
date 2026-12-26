@@ -468,7 +468,7 @@ def _usage(
             and_(approval.company_id == line.company_id, approval.order_id == line.order_id),
         )
         .outerjoin(received, received.c.order_line_id == line.id)
-        .where(line.company_id == period.company_id)
+        .where(line.company_id == period.company_id, line.asset_category_id.is_(None))
     )
     if cutoff is not None:
         committed = committed.where(approval.approved_at < cutoff.before)

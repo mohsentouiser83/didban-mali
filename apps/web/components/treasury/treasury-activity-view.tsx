@@ -1,6 +1,9 @@
 'use client';
 
 import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
+import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
+import { HandCoinsIcon } from '@phosphor-icons/react/dist/csr/HandCoins';
+import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
 import { useState } from 'react';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -39,13 +42,19 @@ function TreasuryActivity() {
         </div>)}
         <CoverageNotice accounts={accounts} />
         {(accounts.length > 0 || !failures.length) && <Table stickyFirstColumn caption="مانده و گردش دفتر"
+          statistics={{ metrics: [
+            { label: 'تعداد حساب‌ها', kind: 'count', icon: WalletIcon },
+            { label: 'بانک‌ها', kind: 'count', icon: BankIcon, group: 'bank_account' },
+            { label: 'صندوق‌ها', kind: 'count', icon: CashRegisterIcon, group: 'cash_box' },
+            { label: 'تنخواه‌ها', kind: 'count', icon: HandCoinsIcon, group: 'employee' },
+          ] }}
           emptyContent={<EmptyState icon={<BankIcon size={40} />} title="حسابی ثبت نشده است" />}>
           <THead><tr>
             <TH>حساب یا شخص</TH><TH type="options">نوع حساب</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH>
             <TH>ماندهٔ بدهکار</TH><TH>ماندهٔ بستانکار</TH>
           </tr></THead>
-          <tbody>{accounts.map(({ instrument_id: accountId, name, typeLabel, ledger_position: position }) => (
-            <TR key={accountId} detail={() => setSelectedId(accountId)}>
+          <tbody>{accounts.map(({ instrument_id: accountId, instrument_kind, name, typeLabel, ledger_position: position }) => (
+            <TR key={accountId} statistics={{ groups: [instrument_kind] }} detail={() => setSelectedId(accountId)}>
               <TD>
                 <TableDataButton aria-haspopup="dialog" aria-label={`ریز گردش ${name}`}
                   onClick={() => setSelectedId(accountId)}>

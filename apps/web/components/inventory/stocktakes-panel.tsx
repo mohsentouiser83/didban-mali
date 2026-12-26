@@ -1,5 +1,9 @@
 'use client';
 
+import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
+import { WarehouseIcon } from '@phosphor-icons/react/dist/csr/Warehouse';
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -42,7 +46,13 @@ export function InventoryRecordsView(){
   return <>
     <PageHeader icon={<ArchiveBoxIcon size={24}/>} title="انبارگردانی" actions={can('inventory','create')&&can('items','view')&&can('warehouses','view')?<Button onClick={()=>setAdding(true)}>ثبت شمارش</Button>:null}/>
     <Panel className="space-y-3">
-    {counts.loading?<SkeletonRows/>:counts.error?<ErrorState message={errorMessage(counts.error)}/>:<Table caption="سوابق انبارگردانی" emptyContent={<EmptyState title="شمارشی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{counts.data?.length ? counts.data.slice(0,25).map((count)=><TR key={count.id}><TD>{count.reference}{count.number && <> · <bdi dir="ltr">{count.number}</bdi></>}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${count.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(count) }]}/></TD></TR>) : null}</tbody></Table>}
+    {counts.loading?<SkeletonRows/>:counts.error?<ErrorState message={errorMessage(counts.error)}/>:<Table caption="سوابق انبارگردانی"
+        statistics={{ page: true, metrics: [
+          { label: 'تعداد انبارگردانی‌ها', kind: 'count', icon: ClipboardTextIcon },
+          { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },
+          { label: 'تأیید شمارش', kind: 'count', icon: SealCheckIcon, group: 'confirmed' },
+          { label: 'انبارهای متمایز', kind: 'distinct', icon: WarehouseIcon, by: 'warehouse' },
+        ] }} emptyContent={<EmptyState title="شمارشی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{counts.data?.length ? counts.data.slice(0,25).map((count)=><TR key={count.id} statistics={{ groups: [count.status], ids: { warehouse: count.warehouse_id } }}><TD>{count.reference}{count.number && <> · <bdi dir="ltr">{count.number}</bdi></>}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${count.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(count) }]}/></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={counts.data?.length??0} onPage={setPage}/>
     </Panel>
     <DialogPresence>{adding?<CountEditor items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);counts.reload();}}/>:null}</DialogPresence>

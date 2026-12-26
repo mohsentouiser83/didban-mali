@@ -2763,6 +2763,14 @@ def _check_opening_inputs_for_posting(
             )
 
 
+def _require_manual_description(record: JournalRecord) -> None:
+    if not record.revision.description and not all(line.description for line in record.lines):
+        raise InvalidInputError(
+            "describe the journal and its supporting document or each line",
+            field_name="description",
+        )
+
+
 def _check_posted_line_references(
     session: Session, access: CompanyAccess, record: JournalRecord,
 ) -> tuple[tuple[ResolvedLine, ...], bool]:
@@ -2826,7 +2834,7 @@ def post(
     journal = _get_journal(session, access, journal_id, lock=True)
     record = _record(session, access, journal, include_links=False)
     revision = record.revision
-    for label, recorded, requested in (
+    sources_to_check = (
         ("purchase receipt", journal.purchase_receipt_id, purchase_receipt_id),
         ("purchase invoice", journal.purchase_invoice_id, purchase_invoice_id),
         ("purchase cost", journal.purchase_cost_id, purchase_cost_id),
@@ -2898,7 +2906,8 @@ def post(
             if sales_commissions.managed(revision.operation) else None,
             commission_invoice_id,
         ),
-    ):
+    )
+    for label, recorded, requested in sources_to_check:
         if recorded != requested:
             if recorded is not None:
                 raise ConflictError(f"post this journal from its {label}")
@@ -2907,6 +2916,13 @@ def post(
     if journal.posted_at is not None:
         return _record(session, access, journal, revision)
     settings = _posting_separation(session, access, journal)
+    if (
+        journal.kind == "manual"
+        and journal.source_id is None
+        and revision.operation is None
+        and not any(recorded for _, recorded, _ in sources_to_check)
+    ):
+        _require_manual_description(record)
     original = (
         _correction_original(
             session,

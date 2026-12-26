@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useReportDate } from '@/components/workspace/workspace-report-date';
-import { settlementsApi, type Direction } from '@/lib/api/settlements';
+import { settlementsApi, type Direction, type Settlement } from '@/lib/api/settlements';
+import { treasuryApi, type TreasuryTransfer } from '@/lib/api/treasury';
 import { stageTwoApi, type OpenItem } from '@/lib/api/stage-two';
 import { masterApi } from '@/lib/api/master-data';
-import { sumRialAmounts } from '@/lib/journal-format';
 import { settlementDirections } from '@/lib/treasury-navigation';
 import { useResource } from './use-resource';
 import type { WorkSource } from '@/lib/api/finance-work';
@@ -22,14 +22,29 @@ function followUp(row: OpenItem, direction: Direction, asOf: string): WorkSource
   return { kind, source_id: row.invoice_id, as_of: asOf };
 }
 
-export function useSettlementRegister(scope?: Direction) {
-  const { company: { company_id: id } } = useCompany();
-  const directions = useSettlementDirections(scope);
-  const list = useResource(directions.length ? `settlements:${id}:${directions}` : null, async signal => {
-    const batches = await Promise.all(directions.map(direction => settlementsApi.list(id, direction, signal)));
-    return batches.flat().sort((a, b) => b.settlement_date.localeCompare(a.settlement_date) || b.id.localeCompare(a.id));
+type SettlementDocument = { date: string } & (
+  | { type: 'settlement'; record: Settlement }
+  | { type: 'transfer'; record: TreasuryTransfer }
+);
+
+export function useSettlementRegister(scope?: Direction, transfersOnly = false) {
+  const { company: { company_id: id }, can } = useCompany();
+  const allowedDirections = useSettlementDirections(scope);
+  const directions = transfersOnly ? [] : allowedDirections;
+  const showTransfers = !scope && can('treasury_transfers', 'view');
+  const key = directions.length || showTransfers ? `settlements:${id}:${directions}:${showTransfers}` : null;
+  const list = useResource(key, async signal => {
+    const [batches, transfers] = await Promise.all([
+      Promise.all(directions.map(direction => settlementsApi.list(id, direction, signal))),
+      showTransfers ? treasuryApi.list(id, signal) : [],
+    ]);
+    const documents: SettlementDocument[] = [
+      ...batches.flat().map(record => ({ type: 'settlement' as const, record, date: record.settlement_date })),
+      ...transfers.map(record => ({ type: 'transfer' as const, record, date: record.transfer_date })),
+    ];
+    return documents.sort((a, b) => b.date.localeCompare(a.date) || b.record.id.localeCompare(a.record.id));
   });
-  return { directions, list };
+  return { directions, showTransfers, list };
 }
 
 export function useOpenItemsRegister(scope?: Direction) {
@@ -53,9 +68,5 @@ export function useOpenItemsRegister(scope?: Direction) {
       || a.invoice_date.localeCompare(b.invoice_date) || a.invoice_id.localeCompare(b.invoice_id));
   });
   const rows = (result.data ?? []).filter(row => !invoice || row.invoice_id === invoice);
-  const totals = directions.map(direction => ({
-    direction,
-    amount: sumRialAmounts(rows.filter(row => row.direction === direction).map(row => row.open_irr)),
-  }));
-  return { directions, result, asOf, query, rows, totals, party, setParty, partyOptions, invoice, setInvoice };
+  return { directions, result, asOf, query, rows, party, setParty, partyOptions, invoice, setInvoice };
 }

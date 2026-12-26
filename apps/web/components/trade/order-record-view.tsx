@@ -34,6 +34,7 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
   const invoiceAccess = useTradeDocumentAccess(kind, 'invoice');
   const resource = useTradeOrder(kind, orderId);
   const order = resource.data;
+  const hasStock = order?.lines.some(line => !line.asset_category_id);
   const branches = useTradeOrderBranches(Boolean(order?.branch_id));
   const branchName = branches.data?.find((branch) => branch.id === order?.branch_id)?.name;
   const config = tradeOrderKind[kind];
@@ -80,7 +81,7 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
               <tbody>
                 {order.lines.map((line) => (
                   <TR key={line.id} id={`order-line-${line.id}`}>
-                    <TD>{line.item_name}</TD>
+                    <TD>{line.item_name}{line.asset_category_id && <span className="block text-muted">دارایی ثابت</span>}</TD>
                     <TD className="whitespace-nowrap">{formatOrderQuantity(line.quantity)} {line.unit}{line.quantity_evidence?<div className="text-xs text-muted">{formatOrderQuantity(line.quantity_evidence.quantity)} {line.quantity_evidence.unit}{line.quantity_evidence.barcode?<span className="block" dir="ltr">{line.quantity_evidence.barcode}</span>:null}</div>:null}</TD>
                     <TD className="whitespace-nowrap text-end">{formatOrderAmount(line.unit_price_irr)}</TD>
                     <TD className="whitespace-nowrap text-end">{formatOrderAmount(line.subtotal_irr)}</TD>
@@ -89,11 +90,11 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
               </tbody>
               </Table>
               </Panel></TableToolbarScope>
-              <OrderApprovalPanel order={order} onApproved={resource.reload} /></> },
-            { value: "shipments", label: "محموله‌ها", content: kind === 'purchase' && <PurchaseShipmentsPanel orderId={orderId}/> },
+              {hasStock && <OrderApprovalPanel order={order} onApproved={resource.reload} />}</> },
+            { value: "shipments", label: "محموله‌ها", content: hasStock && kind === 'purchase' && <PurchaseShipmentsPanel orderId={orderId}/> },
             { value: "reservations", label: "رزرو موجودی", content: kind === 'sale' && can('inventory','view') && <OrderReservationsPanel order={order}/> },
-            { value: "movements", label: tradeDocumentLabel(kind, 'movement'), content: movementAccess.canView && <OrderDocuments kind={kind} orderId={orderId} listPage={listPage} documentType="movement"/> },
-            { value: "invoices", label: tradeDocumentLabel(kind, 'invoice'), content: invoiceAccess.canView && <OrderDocuments kind={kind} orderId={orderId} listPage={listPage} documentType="invoice"/> }
+            { value: "movements", label: tradeDocumentLabel(kind, 'movement'), content: hasStock && movementAccess.canView && <OrderDocuments kind={kind} orderId={orderId} listPage={listPage} documentType="movement"/> },
+            { value: "invoices", label: tradeDocumentLabel(kind, 'invoice'), content: invoiceAccess.canView && <OrderDocuments kind={kind} orderId={orderId} listPage={listPage} documentType="invoice" readOnly={!hasStock}/> }
           ]}/>
 
         </>

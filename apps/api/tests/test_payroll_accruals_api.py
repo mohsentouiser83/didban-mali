@@ -194,6 +194,133 @@ def test_payroll_posts_exact_reviewed_components_by_confidential_workflow_once(
     assert viewer.get(f"{books.base}/journals/{corrected['id']}").status_code == 404
 
 
+def _rules() -> dict:
+    return {
+        "effective_from": "2026-03-21", "effective_through": "2026-04-20",
+        "evidence": "Synthetic period rates", "employee_bps": 700, "employer_bps": 2300,
+        "insurance_excluded_irr": "0", "insurance_cap_irr": "30000",
+        "tax_excluded_irr": "0", "tax_bands": [
+            {"upper_irr": "10000", "rate_bps": 0},
+            {"upper_irr": "20000", "rate_bps": 1000},
+            {"upper_irr": None, "rate_bps": 2000},
+        ],
+        "overtime_bps": 14000, "bonus_irr": "0", "payment_due_date": None,
+    }
+
+
+def _monthly_segment(version: int, days: int) -> dict:
+    return {
+        "agreement_version": version, "worked_days": days, "paid_days": days,
+        "absence_days": 0, "regular_minutes": days * 440, "overtime_minutes": 0,
+        "paid_leave_minutes": 0, "unpaid_leave_minutes": 0, "shortage_minutes": 0,
+    }
+
+
+def test_monthly_work_uses_one_source_and_exact_amendment_intervals(
+    books: Books, opened_ledger: None,
+) -> None:
+    manager = books.manager
+    employee = _employee_path(books)
+    path = f"{employee}/monthly-work/{_PERIOD}/1"
+    terms = {"fixed_benefits_irr": "3000", "wage_day_minutes": 440}
+    _created(manager.post(f"{employee}/agreements", json={
+        **_agreement(0, "2026-03-21", "30000"), **terms,
+    }))
+    _created(manager.post(f"{employee}/agreements", json={
+        **_agreement(1, "2026-04-01", "60000"), **terms,
+    }))
+    _ok(manager.put(f"{employee}/attendance/2026-04-02", json=_attendance(0)))
+    state = _ok(manager.get(path))
+    assert [row["days"] for row in state["segments"]] == [11, 20]
+    assert books.owner.get(path).status_code == 403
+    entry = {
+        "version": 0, "source_digest": state["source_digest"], "evidence": "Timesheet",
+        "method": "direct", "segments": [_monthly_segment(1, 11)],
+    }
+    _reject(manager.put(path, json=entry), "segments")
+    entry["segments"].append({**_monthly_segment(2, 20), "overtime_minutes": 440})
+    saved = _ok(manager.put(path, json=entry))
+    assert saved["version"] == 1
+    assert saved["segments"][1]["daily"]["overtime_minutes"] == 30
+    _reject(manager.put(path, json=entry), "version", status=409)
+    request = {"version": 1, "rules": _rules()}
+    preview = _ok(manager.post(f"{path}/preview", json=request))
+    amounts = preview["amounts"]
+    assert amounts["base_wage_irr"] == "51000"
+    assert amounts["overtime_irr"] == "2800"
+    assert amounts["benefits_irr"] == "3100"
+    assert amounts["employee_insurance_irr"] == "2100"
+    assert amounts["payroll_tax_irr"] == "8380"
+    assert amounts["net_irr"] == "46420"
+    for field in ("base_wage_irr", "overtime_irr", "benefits_irr"):
+        assert sum(int(row[field]) for row in preview["breakdown"]) == int(amounts[field])
+    approval = {**request, "digest": preview["digest"]}
+    _reject(manager.post(f"{path}/confirm", json={
+        **approval, "rules": {**_rules(), "bonus_irr": "1"},
+    }), "digest", status=409)
+    result = _ok(manager.post(f"{path}/confirm", json=approval))
+    assert result["evidence"]["amounts"] == amounts
+    assert result["journal"]["posted_at"] is None
+    assert _ok(manager.get(path))["confirmed"]
+    _reject(manager.post(f"{path}/confirm", json=approval), "digest", status=409)
+    assert books.owner.get(f"{books.base}/journals/{result['journal']['id']}").status_code == 404
+    payslip = f"{employee}/payslips/{_PERIOD}/1"
+    journal = result["journal"]
+    assert manager.put(payslip, json={
+        "version": journal["version"], "components": {"base_wage_irr": "1"},
+        "attendance_evidence": "manual", "rates_evidence": "manual",
+    }).status_code == 409
+    posted = _ok(manager.post(f"{payslip}/post", json={
+        "version": journal["version"], "digest": journal["digest"],
+    }))
+    assert posted["journal"]["posted_at"]
+    assert manager.put(path, json={**entry, "version": 1}).status_code == 409
+
+
+def test_daily_rollup_requires_coverage_and_rejects_stale_approval(books: Books) -> None:
+    manager = books.manager
+    employee = _employee_path(books)
+    path = f"{employee}/monthly-work/{_PERIOD}/1"
+    _created(manager.post(f"{employee}/agreements", json={
+        **_agreement(0, "2026-03-21", "6000"), "wage_basis": "hourly",
+        "fixed_benefits_irr": "0", "wage_day_minutes": 440,
+    }))
+    daily = f"{employee}/attendance/2026-04-02"
+    _ok(manager.put(daily, json={**_attendance(0, 360), "paid_leave_minutes": 60}))
+    state = _ok(manager.get(path))
+    entry = {
+        "version": 0, "method": "daily", "source_digest": state["source_digest"],
+        "evidence": "Daily attendance", "segments": [
+            {"agreement_version": 1, "paid_rest_days": 0, "absence_days": 0, "unpaid_days": 0},
+        ],
+    }
+    _reject(manager.put(path, json=entry), "paid_rest_days")
+    entry["segments"][0]["unpaid_days"] = 30
+    _ok(manager.put(path, json=entry))
+    request = {"version": 1, "rules": _rules()}
+    preview = _ok(manager.post(f"{path}/preview", json=request))
+    assert preview["amounts"]["base_wage_irr"] == "42000"
+    assert preview["amounts"]["overtime_irr"] == "4200"
+    approval = {**request, "digest": preview["digest"]}
+    result = _ok(manager.post(f"{path}/confirm", json=approval))
+    _ok(manager.put(daily, json=_attendance(1, 420)))
+    state = _ok(manager.get(path))
+    assert state["stale"] and not state["confirmed"]
+    _reject(manager.post(f"{path}/confirm", json=approval), "version", status=409)
+    payslip = f"{employee}/payslips/{_PERIOD}/1"
+    journal = result["journal"]
+    _reject(manager.post(f"{payslip}/post", json={
+        "version": journal["version"], "digest": journal["digest"],
+    }), "version", status=409)
+    entry.update(version=1, source_digest=state["source_digest"])
+    saved = _ok(manager.put(path, json=entry))
+    assert saved["saved"]["segments"][0]["regular_minutes"] == 420
+    assert saved["saved"]["segments"][0]["paid_leave_minutes"] == 0
+    assert not saved["confirmed"]
+    revised = _ok(manager.post(f"{path}/preview", json={**request, "version": 2}))
+    assert revised["amounts"] == preview["amounts"]
+
+
 def _check_remittance(books: Books) -> None:
     manager = books.manager
     remittances = f"{books.base}/payroll/remittances"

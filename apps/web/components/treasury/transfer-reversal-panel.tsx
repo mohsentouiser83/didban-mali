@@ -27,8 +27,8 @@ export function TransferReversalPanel({ transfer, onUpdated }: {
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<TransferReversal | null>(null);
   const reversals = useResource(`transfer-reversals:${id}:${transfer.id}`, (signal) => treasuryApi.reversals(id, transfer.id, signal));
-  const canCreate = transfer.status === 'received' && can('treasury', 'create') && can('journals', 'create');
-  const canPost = transfer.status === 'received' && can('treasury', 'approve') && can('journals', 'approve') && can('journals', 'post');
+  const canCreate = transfer.status === 'received' && can('treasury_transfers', 'create') && can('journals', 'create');
+  const canPost = transfer.status === 'received' && can('treasury_transfers', 'approve') && can('journals', 'approve') && can('journals', 'post');
 
   return <Panel className="flex flex-col gap-3">
     <div className="flex flex-wrap items-center justify-between gap-2">

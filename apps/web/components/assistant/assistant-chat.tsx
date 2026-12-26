@@ -5,15 +5,21 @@ import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTil
 import { XIcon } from '@phosphor-icons/react/dist/csr/X';
 import { MicrophoneIcon } from '@phosphor-icons/react/dist/csr/Microphone';
 import { PaperclipIcon } from '@phosphor-icons/react/dist/csr/Paperclip';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowsOutIcon } from '@phosphor-icons/react/dist/csr/ArrowsOut';
+import { ArrowsInIcon } from '@phosphor-icons/react/dist/csr/ArrowsIn';
+import { ListMagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/ListMagnifyingGlass';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { TextAreaField, FileField } from '@/components/ui/field';
-import { SelectField } from '@/components/ui/selection';
+import { SelectField, ViewTabs } from '@/components/ui/selection';
 import { SkeletonRows, ErrorState } from '@/components/ui/states';
 import { Badge } from '@/components/ui/badge';
+import { useAssistantWork } from '@/hooks/use-assistant-work';
+import { cn } from '@/lib/cn';
+import { AssistantWorkArea, CommandList } from './assistant-work';
 import { useVoiceRecorder } from '@/hooks/use-voice-recorder';
 import { useResource } from '@/hooks/use-resource';
 import { assistantApi, type AssistantRequest, type Batch, type VoiceNote, type Intake } from '@/lib/api/assistant';
@@ -30,13 +36,20 @@ const operations: Record<string, string> = { draft_invoice: 'پیش‌نویس �
 const voiceLabels: Record<string, string> = { queued: 'در انتظار تبدیل گفتار', review: 'در انتظار بررسی متن', model_unavailable: 'تبدیل گفتار در دسترس نیست', forwarded: 'متن تأیید شد', cancelled: 'لغو شد' };
 const batchLabels: Record<string, string> = { ready: 'آمادهٔ پیش‌نویس', awaiting_information: 'اطلاعات ناقص', awaiting_evidence: 'در انتظار مدرک', duplicate: 'تکراری', rejected: 'رد‌شده', skipped: 'رد شد', draft_created: 'پیش‌نویس ایجاد شد', posted: 'ثبت قطعی شد' };
 
-export function AssistantChat() {
+export function AssistantChat({ navigation, children, header }: {
+  navigation: ReactNode; children: ReactNode; header: ReactNode;
+}) {
+  const work = useAssistantWork();
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const params = useSearchParams();
+  const [expanded, setExpanded] = useState(params.get('assistant') === 'full');
   const { company, userId, can } = useCompany();
   const id = company.company_id;
   const allowed = can('reports', 'view') || can('purchasing', 'create') || can('sales', 'create') || can('settlements', 'create');
-  const requestedThread = useSearchParams().get('assistant_thread');
+  const requestedThread = params.get('assistant_thread');
   const continuation = requestedThread && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedThread) ? requestedThread : null;
-  const [open, setOpen] = useState(Boolean(continuation));
+  const [open, setOpen] = useState(Boolean(continuation) || expanded);
+  const full = allowed && expanded && open;
   const [selectedThread, setThread] = useState<string | null>(continuation);
   const [handledContinuation, setHandledContinuation] = useState(continuation);
   const [message, setMessage] = useState('');
@@ -56,6 +69,7 @@ export function AssistantChat() {
     if (continuation) {
       setOpen(true);
       if (continuation !== selectedThread) {
+        work.reset();
         setThread(continuation);
         setMessage('');
         setError('');
@@ -80,8 +94,10 @@ export function AssistantChat() {
   const loading = threads.loading || history.loading || voices.loading || batches.loading;
   const loadError = threads.error || history.error || voices.error || batches.error;
 
-  useEffect(() => { if (open && allowed) input.current?.focus(); }, [open, allowed]);
-  useEffect(() => { scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [history.data, voices.data, batches.data, open]);
+  useEffect(() => {
+    if (open && allowed && (!full || work.panel === 'chat') && !work.focusWork) input.current?.focus();
+  }, [open, allowed, full, work.panel, work.focusWork]);
+  useEffect(() => { scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [history.data, voices.data, batches.data, open, work.turns, work.panel, full]);
   const { reload: reloadHistory } = history;
   const { reload: reloadVoices } = voices;
   const { reload: reloadBatches } = batches;
@@ -91,7 +107,7 @@ export function AssistantChat() {
     return () => window.clearInterval(timer);
   }, [open, thread, reloadHistory, reloadVoices, reloadBatches]);
 
-  function close() { setOpen(false); window.setTimeout(() => trigger.current?.focus(), 0); }
+  function close() { setOpen(false); setExpanded(false); work.setFocusWork(false); window.setTimeout(() => trigger.current?.focus(), 0); }
   async function ensureThread() {
     if (thread) return thread;
     const created = await assistantApi.start(id);
@@ -102,6 +118,11 @@ export function AssistantChat() {
   function refresh() { history.reload(); voices.reload(); batches.reload(); }
   async function send(text: string) {
     if (!text.trim() || busy || blocked || loading || loadError) return;
+    if (full && work.handle(text)) {
+      setMessage('');
+      setError('');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const current = await ensureThread();
@@ -143,18 +164,35 @@ export function AssistantChat() {
     refresh(); setBatchQuestion(null);
     if (updated.question) openBatchQuestion(updated);
   }
-  if (!allowed) return null;
-  return <>
-    <Button ref={trigger} aria-label="باز کردن دستیار هوشمند" aria-expanded={open} onClick={() => open ? close() : setOpen(true)}
+  const chatOnly = full && work.panel === 'chat';
+  const workOnly = full && work.focusWork;
+  const disabled = busy || blocked || loading || !!loadError;
+  return <div className={cn(full && 'flex h-dvh flex-col overflow-hidden')}>
+    {header}
+    <div className={cn(full && 'flex min-h-0 flex-1 flex-col')}>
+      {full && <ViewTabs label="دستیار و فضای کار" panelIdPrefix="assistant" className="shrink-0 bg-surface px-3 lg:hidden"
+        value={work.panel} options={[{ value: 'chat', label: 'گفت‌وگو' }, { value: 'work', label: 'کار جاری' }]}
+        onChange={work.setPanel} />}
+      <div className={cn(full && 'grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)]', full && !workOnly && 'lg:grid-cols-[clamp(22rem,32vw,30rem)_minmax(0,1fr)]')}>
+    {allowed && !full && <Button ref={trigger} aria-label="باز کردن دستیار هوشمند" aria-expanded={open} onClick={() => open ? close() : setOpen(true)}
       className="fixed bottom-4 left-4 z-40 size-14 rounded-full px-0 shadow-overlay sm:bottom-6 sm:left-6"
-      icon={<ChatCircleDotsIcon size={28} aria-hidden />}><span className="sr-only">دستیار هوشمند</span></Button>
-    <section data-open={open} inert={!open} role="dialog" aria-modal="false" aria-labelledby="assistant-title" onKeyDown={(e) => { if (e.key === 'Escape' && !question && !voiceReview && !attachment && !batchQuestion && !sourceReview) { e.stopPropagation(); close(); } }}
-      className="fixed bottom-4 left-4 z-40 hidden h-[min(640px,calc(100dvh-2rem))] w-[min(440px,calc(100vw-2rem))] flex-col overflow-hidden rounded-summary border border-border bg-surface shadow-overlay motion-panel origin-bottom-left data-[open=true]:flex sm:bottom-6 sm:left-6">
+      icon={<ChatCircleDotsIcon size={28} aria-hidden />}><span className="sr-only">دستیار هوشمند</span></Button>}
+    {allowed && <section data-open={open} inert={!open} id="assistant-panel-chat" role={full ? "tabpanel" : "dialog"} aria-modal={full ? undefined : false} aria-labelledby={full ? "assistant-tab-chat" : "assistant-title"} onKeyDown={(e) => { if (e.key === 'Escape' && !question && !voiceReview && !attachment && !batchQuestion && !sourceReview) { e.stopPropagation(); close(); } }}
+      className={cn('min-h-0 min-w-0 flex-col overflow-hidden bg-surface',
+        full ? 'flex border-e border-border' : 'fixed bottom-4 left-4 z-40 hidden h-[min(640px,calc(100dvh-2rem))] w-[min(440px,calc(100vw-2rem))] rounded-summary border border-border shadow-overlay motion-panel origin-bottom-left data-[open=true]:flex sm:bottom-6 sm:left-6',
+        full && !chatOnly && 'max-lg:hidden', workOnly && 'lg:hidden')}>
       <header className="flex items-center justify-between gap-2 border-b border-border p-3">
         <div className="flex items-center gap-2"><ChatCircleDotsIcon size={27} className="text-primary" aria-hidden /><div><h2 id="assistant-title" className="font-semibold">دستیار هوشمند</h2><p className="max-w-56 truncate text-xs text-muted">{company.name}</p></div></div>
-        <Button variant="ghost" aria-label="بستن دستیار" icon={<XIcon size={18} aria-hidden />} onClick={close}><span className="sr-only">بستن</span></Button>
+        <div className="flex shrink-0 items-center">
+        {full && <Button variant="ghost" className="px-0" aria-label="فرمان‌ها" title="فرمان‌ها" disabled={disabled}
+          icon={<ListMagnifyingGlassIcon size={21} aria-hidden />} onClick={() => setCommandsOpen(true)} />}
+        <Button variant="ghost" className="px-0" aria-label={full ? 'پنجرهٔ شناور' : 'دستیار تمام‌صفحه'} title={full ? 'پنجرهٔ شناور' : 'دستیار تمام‌صفحه'}
+          icon={full ? <ArrowsInIcon size={20} aria-hidden /> : <ArrowsOutIcon size={20} aria-hidden />}
+          onClick={() => { setExpanded(!full); work.setPanel('chat'); }} />
+        <Button variant="ghost" className="px-0" aria-label="بستن دستیار" icon={<XIcon size={18} aria-hidden />} onClick={close}><span className="sr-only">بستن</span></Button>
+        </div>
       </header>
-      {(threads.data?.length ?? 0) > 1 && <div className="border-b border-border px-3 py-2"><SelectField id="assistant-thread" label="گفت‌وگو" value={thread ?? ''} disabled={busy} onChange={(e) => { setThread(e.target.value); setError(''); }}
+      {(threads.data?.length ?? 0) > 1 && <div className="border-b border-border px-3 py-2"><SelectField id="assistant-thread" label="گفت‌وگو" value={thread ?? ''} disabled={busy || !!work.drafts.length} onChange={(e) => { work.reset(); setThread(e.target.value); setError(''); }}
         options={(threads.data ?? []).map((value, index) => ({ value, label: index === 0 ? 'جدیدترین گفت‌وگو' : `گفت‌وگوی قبلی ${index.toLocaleString('fa-IR')}` }))} /></div>}
       <div ref={scroll} role="log" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {loadError ? <ErrorState message={errorMessage(loadError)} action={<Button variant="secondary" onClick={() => { threads.reload(); refresh(); }}>تلاش مجدد</Button>} /> : null}
@@ -170,7 +208,7 @@ export function AssistantChat() {
           ].map((text) => <Button key={text} variant="soft" disabled={busy} onClick={() => void send(text)}>{text}</Button>)}</div>
         </div>}
         {history.data?.map((row) => <div key={row.id} className="space-y-2">
-          <div className="ms-7 rounded-control bg-primary-soft px-3 py-2 text-sm">{row.message ?? row.result?.title ?? operations[row.operation] ?? row.operation}{row.channel && row.channel !== 'application' && <span className="block text-xs text-muted">{row.channel === 'telegram' ? 'تلگرام' : 'بله'}</span>}</div>
+          <div className="ms-7 rounded-control bg-primary-soft px-3 py-2 text-sm wrap-anywhere">{row.message ?? row.result?.title ?? operations[row.operation] ?? row.operation}{row.channel && row.channel !== 'application' && <span className="block text-xs text-muted">{row.channel === 'telegram' ? 'تلگرام' : 'بله'}</span>}</div>
           <div className="me-4 space-y-2 rounded-control border border-border bg-canvas p-3">
             {row.status === 'waiting' ? <><Badge tone="warning">در انتظار پاسخ</Badge><p className="text-sm">{row.question}</p><Button variant="soft" disabled={busy} onClick={() => setQuestion(row)}>پاسخ به سؤال</Button></> :
               row.result && <AssistantResultView companyId={id} result={row.result} operation={row.operation} />}
@@ -198,27 +236,52 @@ export function AssistantChat() {
           </div>)}
           {batch.question && <Button variant="soft" onClick={() => openBatchQuestion(batch)}>پاسخ به سؤال صورت‌حساب</Button>}
         </div>)}
+        {full && work.turns.map(({ request, reply }, index) => <div key={index} className="space-y-2 text-sm leading-7">
+          {request && <p className="ms-7 rounded-control bg-primary-soft px-3 py-2 wrap-anywhere">{request}</p>}
+          <div className="me-4 space-y-2 rounded-control bg-canvas p-3">
+            <p className="wrap-anywhere">{reply.text}</p>
+            {reply.href && <Button variant="soft" onClick={() => work.openPage(reply.href!)}>مشاهده</Button>}
+            {reply.options?.map(option => <Button key={option} variant="soft" disabled={disabled} onClick={() => void send(option)}>{option}</Button>)}
+          </div>
+        </div>)}
+        {full && !disabled && <div className="flex flex-wrap gap-2">
+          {(work.active
+            ? work.active === 'sale' || work.active === 'purchase'
+              ? ['جمع فاکتور', 'ردیف جدید', ...(can('inventory', 'view') ? ['موجودی انبار'] : [])]
+              : ['مانده', work.active === 'receipt' ? 'مطالبات باز' : 'بدهی‌های باز']
+            : [...(work.allowed.sale ? ['فاکتور فروش'] : []), ...(work.allowed.receipt ? ['ثبت دریافت'] : []),
+              ...(can('reports', 'view') ? ['گزارش‌ها'] : [])]
+          ).map(label => <Button key={label} variant="soft" onClick={() => void send(label)}>{label}</Button>)}
+        </div>}
         {busy && <SkeletonRows rows={1} label="در حال پردازش" />}
       </div>
       <form className="space-y-2 border-t border-border p-3" onSubmit={(event) => { event.preventDefault(); void send(message); }}>
         {blocked && <p className="text-xs text-warning">ابتدا مورد در انتظار بررسی را تکمیل کنید.</p>}
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <TextAreaField ref={input} id="assistant-message" label="پیام شما" rows={2} maxLength={500} placeholder="درخواست خود را بنویسید…" value={message} disabled={blocked || busy || !!loadError} onChange={(e) => setMessage(e.target.value)}
+        <TextAreaField ref={input} id="assistant-message" label="پیام شما" rows={2} maxLength={500} placeholder={!full ? 'درخواست خود را بنویسید…'
+          : work.active === 'receipt' || work.active === 'payment' ? 'مثلاً مبلغ ۱۲۵۰۰ تومان'
+          : work.active ? 'مثلاً قیمت ردیف ۱ را ۵۰۰۰۰ ریال کن' : 'مثلاً فاکتور فروش یا موجودی انبار'} value={message} disabled={blocked || busy || !!loadError} onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(message); } }} />
-        <div className="flex gap-2">
+        <div className={cn("flex flex-wrap gap-2", full && "[&>button]:px-2 [&>button]:gap-1")}>
           {can('reports','view') && <Button variant="secondary" aria-label="پیام صوتی" icon={<MicrophoneIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('voice')}>صوت</Button>}
-          {can('purchasing','create') && <Button variant="secondary" icon={<PaperclipIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('purchase')}>صورت‌حساب خرید</Button>}
-          {can('sales','create') && <Button variant="secondary" icon={<PaperclipIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('sale')}>صورت‌حساب فروش</Button>}
+          {can('purchasing','create') && <Button variant="secondary" aria-label="صورت‌حساب خرید" icon={<PaperclipIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('purchase')}>{full ? "خرید" : "صورت‌حساب خرید"}</Button>}
+          {can('sales','create') && <Button variant="secondary" aria-label="صورت‌حساب فروش" icon={<PaperclipIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('sale')}>{full ? "فروش" : "صورت‌حساب فروش"}</Button>}
           <Button type="submit" className="ms-auto" icon={<PaperPlaneTiltIcon size={18} aria-hidden />} disabled={blocked || !message.trim() || loading || !!loadError} busy={busy}>ارسال</Button>
         </div>
       </form>
-    </section>
+    </section>}
+    <AssistantWorkArea work={work} full={full} navigation={navigation}>{children}</AssistantWorkArea>
+    {full && <Button variant="secondary" className="fixed bottom-5 end-5 z-10 hidden lg:inline-flex"
+      onClick={() => work.setFocusWork(!workOnly)}>{workOnly ? 'نمایش گفت‌وگو' : 'فقط کار جاری'}</Button>}
+    </div>
+    </div>
+    {commandsOpen && <CommandList commands={work.commands} onChoose={text => void send(text)} close={() => setCommandsOpen(false)} />}
     <DialogPresence>{sourceReview && <InvoiceSourceReview sourceId={sourceReview} onClose={() => setSourceReview(null)} onUpdated={refresh} />}</DialogPresence>
     <DialogPresence>{question && <AssistantAnswer key={`${question.id}:${question.version}`} request={question} onClose={() => setQuestion(null)} onAnswer={answer} />}</DialogPresence>
     <DialogPresence>{batchQuestion && <AssistantAnswer key={`${batchQuestion.request.id}:${batchQuestion.request.version}`} request={batchQuestion.request} onClose={() => setBatchQuestion(null)} onAnswer={answerBatch} />}</DialogPresence>
     <DialogPresence>{currentVoice && <VoiceReview key={`${currentVoice.id}:${currentVoice.version}`} note={currentVoice} onClose={() => setVoiceReview(null)} onDone={() => { setVoiceReview(null); refresh(); }} />}</DialogPresence>
     <DialogPresence>{attachment && <AssistantAttachment kind={attachment} onClose={() => setAttachment(null)} ensureThread={ensureThread} onDone={() => { setAttachment(null); refresh(); }} />}</DialogPresence>
-  </>;
+  </div>;
 }
 
 function VoiceReview({ note, onClose, onDone }: { note: VoiceNote; onClose: () => void; onDone: () => void }) {

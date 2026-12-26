@@ -15,12 +15,13 @@ export function bankFeeError(amount: string, fee: string, direction: Direction) 
   }
 }
 
-export function BankFeeField({ id, amount, fee, direction, error, onChange }: {
+export function BankFeeField({ id, amount, fee, direction, error, onChange, disabled }: {
   id: string;
   amount: string;
   fee: string;
   direction: Direction;
   error?: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   const valid = fee && /^\d{1,24}$/.test(amount) && !bankFeeError(amount, fee, direction);
@@ -30,6 +31,6 @@ export function BankFeeField({ id, amount, fee, direction, error, onChange }: {
   const hint = direction === 'transfer' ? 'کارمزد در سند جداگانه ثبت می‌شود.'
     : net === null ? undefined
     : `${direction === 'receipt' ? 'واریز به حساب' : 'برداشت از حساب'}: ${formatOrderAmount(net.toString())}`;
-  return <AmountField id={id} label="کارمزد بانکی (ریال)" value={fee}
+  return <AmountField id={id} label="کارمزد بانکی (ریال)" value={fee} disabled={disabled}
     onValueChange={onChange} hint={hint} error={error} />;
 }

@@ -42,6 +42,8 @@ class AgreementInput:
     working_terms: str
     additional_terms: str | None
     evidence: str
+    fixed_benefits_irr: str | None = None
+    wage_day_minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -202,6 +204,11 @@ def save_agreement(
         workplace=required_text(values.workplace, "workplace", maximum=200),
         wage_basis=values.wage_basis,
         base_wage_irr=Decimal(rial(values.base_wage_irr, "base_wage_irr", positive=True)),
+        fixed_benefits_irr=(
+            Decimal(rial(values.fixed_benefits_irr, "fixed_benefits_irr"))
+            if values.fixed_benefits_irr is not None else None
+        ),
+        wage_day_minutes=values.wage_day_minutes,
         working_terms=required_text(values.working_terms, "working_terms", maximum=1000),
         additional_terms=(
             required_text(values.additional_terms, "additional_terms", maximum=1000)

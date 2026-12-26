@@ -29,6 +29,7 @@ type DialogProps = {
   title: string;
   description?: ReactNode;
   icon?: ReactNode;
+  headerActions?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'lg';
@@ -45,6 +46,7 @@ function DialogPanel({
   title,
   description,
   icon,
+  headerActions,
   children,
   footer,
   size = 'md',
@@ -157,8 +159,11 @@ function DialogPanel({
         'flex flex-col',
         isDrawer ? 'h-full' : 'max-h-[calc(100dvh-2rem)]',
       )}>
-        <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-4 md:px-5">
-          <div className="min-w-0">
+        <header className={cn(
+          'flex items-start justify-between gap-3 border-b border-border px-4 py-4 md:px-5',
+          headerActions && 'flex-wrap items-center',
+        )}>
+          <div className={cn('min-w-0', headerActions && 'flex-1 wrap-anywhere sm:min-w-36')}>
             <h2 id={titleId} className="flex items-center gap-2 text-xl font-semibold leading-snug">
               {icon ? (
                 <span aria-hidden className="text-primary">
@@ -173,9 +178,12 @@ function DialogPanel({
               </div>
             ) : null}
           </div>
-          <Button variant="ghost" aria-label="بستن" onClick={onClose} className="px-0" icon={<XIcon size={18} aria-hidden />}>
+          <Button variant="ghost" aria-label="بستن" onClick={onClose} className={cn('px-0', headerActions && 'sm:order-last')} icon={<XIcon size={18} aria-hidden />}>
             <span className="sr-only">بستن</span>
           </Button>
+          {headerActions && <div className="flex max-w-full flex-wrap gap-2 max-sm:w-full">
+            {headerActions}
+          </div>}
         </header>
         <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">
           {children}
@@ -220,7 +228,7 @@ export function ConfirmDialog({
       title={title}
       footer={
         <>
-          <Button variant="secondary" onClick={onCancel} disabled={busy} data-initial-focus>
+          <Button variant="cancel" onClick={onCancel} disabled={busy} data-initial-focus>
             انصراف
           </Button>
           <Button variant={destructive ? 'destructive' : 'primary'} onClick={onConfirm} disabled={confirmDisabled} busy={busy} busyLabel={busyLabel}>

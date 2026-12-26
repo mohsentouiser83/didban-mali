@@ -44,11 +44,11 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage, exports
         <tbody>
           {posting.lines.map((line) => (
             <TR key={line.invoice_line_id}>
-              <TD>{line.item_name}</TD>
+              <TD>{line.item_name}{line.asset_category_id && <span className="block text-muted">دارایی ثابت</span>}</TD>
               <TD className="whitespace-nowrap">{formatOrderQuantity(line.quantity)} {line.unit}</TD>
               <TD className="whitespace-nowrap text-end">{formatOrderAmount(line.net_irr)}</TD>
               {!services && <TD>
-                <ul>
+                {line.asset_category_id ? '—' : <ul>
                   {line.matches.map((match) => (
                     <li key={match.receipt_line_id} className="flex flex-wrap items-center gap-x-2 whitespace-nowrap">
                       <Link className="inline-flex min-h-11 items-center gap-1 font-medium text-primary hover:underline"
@@ -58,7 +58,7 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage, exports
                       <span>{formatOrderQuantity(match.quantity)} {line.unit} · {formatOrderAmount(match.cleared_irr)}</span>
                     </li>
                   ))}
-                </ul>
+                </ul>}
               </TD>}
             </TR>
           ))}

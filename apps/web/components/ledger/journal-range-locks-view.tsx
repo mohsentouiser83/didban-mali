@@ -1,5 +1,9 @@
 'use client';
 
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
+import { LockIcon } from '@phosphor-icons/react/dist/csr/Lock';
+import { LockOpenIcon } from '@phosphor-icons/react/dist/csr/LockOpen';
 import { useState } from 'react';
 import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
 import { Badge } from '@/components/ui/badge';
@@ -48,13 +52,19 @@ export function JournalRangeLocksView() {
         : <div className="grid min-w-0 grid-cols-1 gap-4">
           {years.error ? <ErrorState message={errorMessage(years.error)} action={<Button onClick={years.reload}>تلاش مجدد</Button>}/> : null}
           <Panel className="min-w-0 space-y-3">
-            <Table stickyFirstColumn caption="قفل بازه اسناد حسابداری" emptyContent={rows.loading ? <SkeletonRows/> : rows.error ? <ErrorState message={errorMessage(rows.error)} action={<Button onClick={rows.reload}>تلاش مجدد</Button>}/> : <EmptyState title="بازه‌ای بسته نشده است."/>}>
+            <Table stickyFirstColumn caption="قفل بازه اسناد حسابداری"
+        statistics={{ loading: rows.loading, error: rows.error, metrics: [
+          { label: 'تعداد بازه‌ها', kind: 'count', icon: CalendarDotsIcon },
+          { label: 'بسته', kind: 'count', icon: LockIcon, group: 'closed' },
+          { label: 'بازگشایی‌شده', kind: 'count', icon: LockOpenIcon, group: 'reopened' },
+          { label: 'سال‌های مالی', kind: 'distinct', icon: CalendarBlankIcon, by: 'year' },
+        ] }} emptyContent={rows.loading ? <SkeletonRows/> : rows.error ? <ErrorState message={errorMessage(rows.error)} action={<Button onClick={rows.reload}>تلاش مجدد</Button>}/> : <EmptyState title="بازه‌ای بسته نشده است."/>}>
               <THead><tr><TH>سال مالی</TH><TH>بازه تاریخ</TH><TH>بازه شماره</TH><TH>علت و زمان بستن</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
-              <tbody>{(!rows.loading && !rows.error ? rows.data : undefined)?.map(row => <TR key={row.id}>
+              <tbody>{(!rows.loading && !rows.error ? rows.data : undefined)?.map(row => <TR key={row.id} statistics={{ groups: [row.reopened_at ? 'reopened' : 'closed'], ids: { year: String(row.fiscal_year) } }}>
                 <TD>{toPersianDigits(String(row.fiscal_year))}</TD><TD>{row.start_date ? `${formatDate(row.start_date)} تا ${formatDate(row.end_date!)}` : '—'}</TD>
                 <TD>{row.start_sequence !== null ? `${toPersianDigits(String(row.start_sequence))} تا ${toPersianDigits(String(row.end_sequence))}` : '—'}</TD>
                 <TD>{row.reason}<p className="text-xs text-muted">{formatDateTime(row.created_at)}</p></TD>
-                <TD><Badge tone={row.reopened_at ? 'neutral' : 'warning'}>{row.reopened_at ? 'بازگشایی‌شده' : 'بسته'}</Badge>{row.reopened_at && <p className="text-xs text-muted">{row.reopen_reason} · {formatDateTime(row.reopened_at)}</p>}</TD>
+                <TD value={row.reopened_at ? 'بازگشایی‌شده' : 'بسته'}><Badge tone={row.reopened_at ? 'neutral' : 'warning'}>{row.reopened_at ? 'بازگشایی‌شده' : 'بسته'}</Badge>{row.reopened_at && <p className="text-xs text-muted">{row.reopen_reason} · {formatDateTime(row.reopened_at)}</p>}</TD>
                 <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات قفل سال ${toPersianDigits(String(row.fiscal_year))}`} actions={[...(allowed && !row.reopened_at ? [{ id: 'reopen', label: "بازگشایی", onSelect: () => setDialog(row) }] : [])]}/></TD>
               </TR>)}</tbody>
             </Table>

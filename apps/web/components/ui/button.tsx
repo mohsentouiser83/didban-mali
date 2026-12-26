@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, ComponentProps, ReactNode, Ref } from 'react
 
 import { cn } from '@/lib/cn';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'destructive' | 'ghost';
+export type ButtonVariant = 'primary' | 'secondary' | 'cancel' | 'soft' | 'destructive' | 'ghost';
 
 // design.md: shared button variants, a 44 px target, and distinct
 // hover, focus, pressed, busy, and disabled feedback.
@@ -17,6 +17,7 @@ const base =
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-surface hover:bg-primary-hover',
   secondary: 'bg-field text-foreground hover:bg-field-hover active:bg-field-focus',
+  cancel: 'border border-primary bg-transparent text-foreground hover:text-primary active:text-primary-hover',
   soft: 'bg-primary-soft text-primary hover:bg-accent-soft',
   destructive: 'border border-danger text-danger hover:bg-danger-soft',
   ghost: 'bg-transparent text-primary hover:bg-primary-soft',

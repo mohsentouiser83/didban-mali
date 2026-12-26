@@ -106,15 +106,18 @@ class DirectInvoiceLineRequest(BaseModel):
     unit_price_irr: DecimalInput | None = None
     unit_price_currency: DecimalInput | None = None
     unit_discount: DecimalInput | None = None
+    asset_category_id: uuid.UUID | None = None
 
     def draft_line(self) -> documents.LineInput:
         return documents.LineInput(
             self.item_id, self.quantity, self.unit_price_irr, self.unit_price_currency,
             unit_discount=self.unit_discount,
+            asset_category_id=self.asset_category_id,
         )
 
 
 class DirectInvoiceRequest(DocumentDraftFields):
+    warehouse_id: uuid.UUID | None = None
     branch_id: uuid.UUID | None = None
     counterparty_id: uuid.UUID
     lines: list[DirectInvoiceLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
@@ -143,6 +146,8 @@ class DocumentLineOut(BaseModel):
     unit_price_irr: str | None
     unit_price_currency: str | None
     unit_discount: str | None = None
+    asset_category_id: uuid.UUID | None = None
+    assets_registered: bool = False
     order_unit_price_irr: str
     lot_id: uuid.UUID | None
     matches: list[DocumentMatchOut]

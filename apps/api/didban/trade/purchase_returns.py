@@ -287,6 +287,10 @@ def create(
                 "select a line of this service invoice", field_name="invoice_line_id"
             )
         invoice_line, ordered = matched
+        if ordered.asset_category_id:
+            raise InvalidInputError(
+                "asset purchases require an asset correction", field_name="invoice_line_id"
+            )
         item_id = ordered.item_id
         billed_quantity = invoice_line.quantity
         earliest = invoice.document_date

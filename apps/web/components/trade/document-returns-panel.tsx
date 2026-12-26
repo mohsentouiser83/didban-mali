@@ -83,9 +83,9 @@ function ReturnForm({ scope, invoice, onClose, onCreated }: { scope: TradeDocume
     const result = await submit(() => tradeReturnsApi.create(scope.companyId,scope.kind,body,requestKey(body)));
     if (result) onCreated(result);
   }
-  return <Dialog open placement="end" title="پیش‌نویس برگشت" onClose={() => { if (!busy) onClose(); }} footer={<Button busy={busy} onClick={() => void save()}>ایجاد برگشت</Button>}>
+  return <Dialog open placement="end" title="پیش‌نویس برگشت" onClose={() => { if (!busy) onClose(); }} headerActions={<Button busy={busy} onClick={() => void save()}>ایجاد برگشت</Button>}>
     <div className="flex flex-col gap-3">
-      <SelectField id="return-invoice_line_id" label="ردیف فاکتور" required value={lineId} placeholder="انتخاب" options={invoice.lines.map((item) => ({ value:item.id,label:`${item.item_name} · ${toPersianDigits(String(item.position))}` }))} onChange={(e) => {setLineId(e.target.value); setMatch('');}} error={fieldErrors.invoice_line_id} />
+      <SelectField id="return-invoice_line_id" label="ردیف فاکتور" required value={lineId} placeholder="انتخاب" options={invoice.lines.filter(item => !item.asset_category_id).map((item) => ({ value:item.id,label:`${item.item_name} · ${toPersianDigits(String(item.position))}` }))} onChange={(e) => {setLineId(e.target.value); setMatch('');}} error={fieldErrors.invoice_line_id} />
       {!services&&<SelectField id="return-source" label={scope.kind === 'purchase' ? 'ردیف رسید تطبیق‌یافته' : 'ردیف حواله تطبیق‌یافته'} required value={match} placeholder="انتخاب" options={(line?.matches ?? []).map((item) => ({value:item.document_line_id,label:`${item.document_id.slice(0,8)} · ${formatOrderQuantity(item.quantity)}`}))} onChange={(e) => setMatch(e.target.value)} error={fieldErrors.source} />}
       <TextField id="return-document_date" label="تاریخ شمسی" calendar required value={date} onChange={(e) => setDate(e.target.value)} error={fieldErrors.document_date} />
       <TextField id="return-quantity" label="مقدار برگشت" required value={quantity} onChange={(e) => setQuantity(e.target.value)} error={fieldErrors.quantity} />
@@ -118,10 +118,43 @@ function ReturnReview({scope,record,onClose,onUpdated,services,currency}: {curre
   const journal = useResource(record.journal_id ? `return-journal:${scope.companyId}:${record.journal_id}:${record.version}:${record.status}` : null, (signal) => journalsApi.get(scope.companyId,record.journal_id!,signal));
   const review = journal.data;
   const canPost = can(orderModule,'approve') && (services||can('inventory','approve')) && can('journals','approve') && can('journals','post');
-  return <Dialog open placement="end" title={record.number ? `${record.reference} · ${record.number}` : record.reference} onClose={() => { if (!busy) onClose(); }}>
+  const canPrepare = record.status !== 'posted' && can(orderModule,'create') && (services||can('inventory','create'));
+  async function prepare() {
+    const result = await submit(() => tradeReturnsApi.prepare(
+      scope.companyId, scope.kind, record, excessAccount || null,
+      landed || linked ? {
+        landed_expense_account_id: landedExpense || null,
+        landed_claim_account_id: landedClaim || null,
+        landed_claim_counterparty_id: landedParty || null,
+        landed_claim_irr: landed ? landedAmount || '0' : '0',
+        landed_evidence: landed ? landedEvidence : '',
+        ...(linked ? {
+          linked_freight_irr: linkedFreight || '0',
+          linked_claim_irr: linkedClaim || '0',
+          price_difference_account_id: differenceAccount || null,
+          linked_vat_reallocation_irr: linkedVat.trim() || null,
+          linked_evidence: linkedEvidence,
+        } : {}),
+      } : undefined,
+      creditRate ? {
+        credit_rate_date: creditRate.effective_date,
+        credit_rate_version: creditRate.version,
+        credit_rate_irr: creditRate.rate_irr,
+        credit_rate_source: creditRate.source,
+      } : undefined,
+    ));
+    if (result) {
+      setReviewDirty(false);
+      onUpdated(result);
+    }
+  }
+
+  return <Dialog open placement="end" title={record.number ? `${record.reference} · ${record.number}` : record.reference} onClose={() => { if (!busy) onClose(); }}
+    headerActions={canPrepare && <Button variant="soft" icon={detailIcon('edit')} busy={busy}
+      onClick={() => void prepare()}>آماده‌سازی سند</Button>}>
     <div className="flex flex-col gap-3">
       <p>مقدار برگشت: {formatOrderQuantity(record.quantity)} · {formatDate(record.document_date)}</p>
-      {record.status !== 'posted' && can(orderModule,'create') && (services||can('inventory','create')) ? <>
+      {canPrepare ? <>
         {accounts.loading?<SkeletonRows rows={1}/>:accounts.error?<ErrorState message={errorMessage(accounts.error)}/>:can('chart_of_accounts','view')?<SelectField id={`return-review-${accountField}`} label={scope.kind==='purchase'?'حساب مطالبه از تأمین‌کننده (در صورت مازاد برگشت)':'حساب اعتبار مشتری (در صورت مازاد برگشت)'} value={excessAccount} options={[{value:'',label:'انتخاب حساب در صورت نیاز'},...candidates.map((row)=>({value:row.id,label:`${row.code} · ${row.title}`}))]} onChange={(e)=>{setExcessAccount(e.target.value);setReviewDirty(true);}} error={fieldErrors[accountField]}/>:null}
         {services&&currency&&currency!=="IRR"?<FxRateFields prefix="return-review" fixedCurrency optionalRate rateField="credit_rate_version" rateLabel="نرخ مطالبه مازاد (در صورت نیاز)" rateError={fieldErrors.credit_rate_version} currency={currency} rate={creditRate} setCurrency={()=>{}} setRate={value=>{setCreditRate(value);setReviewDirty(true);}} date={record.document_date}/>:null}
         {scope.kind==='purchase'&&!services?<>
@@ -145,7 +178,7 @@ function ReturnReview({scope,record,onClose,onUpdated,services,currency}: {curre
             </div>:null}
           </div>:fieldErrors.landed_evidence?<FormMessage>{fieldErrors.landed_evidence}</FormMessage>:null}
         </>:null}
-        <Button variant="soft" icon={detailIcon('edit')} busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.prepare(scope.companyId,scope.kind,record,excessAccount||null,(landed||linked)?{landed_expense_account_id:landedExpense||null,landed_claim_account_id:landedClaim||null,landed_claim_counterparty_id:landedParty||null,landed_claim_irr:landed?landedAmount||'0':'0',landed_evidence:landed?landedEvidence:'',...(linked?{linked_freight_irr:linkedFreight||'0',linked_claim_irr:linkedClaim||'0',price_difference_account_id:differenceAccount||null,linked_vat_reallocation_irr:linkedVat.trim()||null,linked_evidence:linkedEvidence}:{})}:undefined,creditRate?{credit_rate_date:creditRate.effective_date,credit_rate_version:creditRate.version,credit_rate_irr:creditRate.rate_irr,credit_rate_source:creditRate.source}:undefined)); if (result) {setReviewDirty(false);onUpdated(result);} }}>آماده‌سازی سند</Button></> : null}
+      </> : null}
       {review ? <>
         {record.original_amount&&<p>مبلغ برگشت {formatOrderQuantity(record.original_amount)} <bdi>{record.currency_code}</bdi> · طلب ارزی {formatOrderQuantity(record.credit_original_amount??"0")} <bdi>{record.currency_code}</bdi>{record.credit_rate_irr?<> · نرخ طلب {formatOrderQuantity(record.credit_rate_irr)} ریال · {record.credit_rate_source} · نسخه {record.credit_rate_version}</>:null}</p>}
         {record.vat_original_amount!=null?<p>مالیات برگشت {formatOrderQuantity(record.vat_original_amount)} <bdi>{record.currency_code}</bdi></p>:null}

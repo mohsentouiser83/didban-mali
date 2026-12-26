@@ -50,13 +50,16 @@ export function scaledTradeDecimal(value: string) {
   return BigInt(whole + fraction.padEnd(6, '0'));
 }
 
-export function orderDraftSubtotal(lines: Pick<OrderLineInput, 'quantity' | 'unit_price_irr'>[]): string | null {
+export function orderDraftSubtotal(lines: (Pick<OrderLineInput, 'quantity' | 'unit_price_irr'> & { unit_discount?: string })[]): string | null {
   let total = 0n;
   for (const line of lines) {
     const quantity = parseOrderDecimal(line.quantity);
     const price = parseOrderDecimal(line.unit_price_irr);
-    if (!quantity || quantity === '0' || price === null) return null;
-    total += scaledTradeDecimal(quantity) * scaledTradeDecimal(price);
+    const discount = parseOrderDecimal(line.unit_discount || '0');
+    if (!quantity || quantity === '0' || price === null || discount === null) return null;
+    const net = scaledTradeDecimal(price) - scaledTradeDecimal(discount);
+    if (net < 0n) return null;
+    total += scaledTradeDecimal(quantity) * net;
   }
   const digits = total.toString().padStart(13, '0');
   return `${digits.slice(0, -12)}.${digits.slice(-12)}`;

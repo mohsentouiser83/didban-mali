@@ -1,5 +1,9 @@
 'use client';
 
+import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowDownLeft';
+import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowUpRight';
+import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
+import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
 import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -115,9 +119,15 @@ function PeriodOpening({ period }: { period: FiscalPeriod }) {
 }
 
 function OpeningInputTable({ rows }: { rows: OpeningReviewRow[] }) {
-  return <Table caption="مانده‌های واردشده در فرم‌ها">
+  return <Table caption="مانده‌های واردشده در فرم‌ها" statistics={{ metrics: [
+    { label: 'تعداد مانده‌ها', kind: 'count', icon: ListBulletsIcon },
+    { label: 'طرف‌های حساب', kind: 'distinct', icon: UsersIcon, by: 'party' },
+    { label: 'جمع مطالبات', kind: 'sum', icon: ArrowDownLeftIcon, group: 'receivable_irr' },
+    { label: 'جمع بدهی‌ها', kind: 'sum', icon: ArrowUpRightIcon, group: 'payable_irr' },
+  ] }}>
     <THead><tr><TH>مبدأ</TH><TH>شعبه</TH><TH>نوع مانده</TH><TH>مبلغ (ریال)</TH><TH>حساب معین</TH><TH>مرجع</TH></tr></THead>
-    <tbody>{rows.map(row => <TR key={`${row.record_id}:${row.field}`}>
+    <tbody>{rows.map(row => <TR key={`${row.record_id}:${row.field}`}
+      statistics={{ groups: [row.field], amountIrr: row.amount_irr, ids: { party: row.record_id } }}>
       <TD>{row.name}<span className="block text-xs text-muted">{masterDataKind[row.kind].label} · <bdi>{row.code}</bdi></span></TD>
       <TD>{row.branch_name ?? 'شعبه مرکزی'}</TD>
       <TD>{fieldLabels[row.field]}</TD>

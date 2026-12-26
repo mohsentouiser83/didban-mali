@@ -16,6 +16,7 @@ import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { reportStatistics } from './report-statistics';
 import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
@@ -101,8 +102,8 @@ export function ReportStudioView({ initialReportId, initialVersion, initialCreat
           onVersion={(version) => setSelection({ ...selection, version })} onApproved={(result) => { record.setData(result); list.reload(); }} />
       ) : null
     ) : <Panel className="space-y-3" aria-label="گزارش‌های ذخیره‌شده">
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گزارشی ذخیره نشده است" />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
-        <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id} detail={() => openReport(item)}>
+      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" statistics={reportStatistics} emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گزارشی ذخیره نشده است" />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
+        <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id} statistics={{ groups: [item.presentation, item.mode] }} detail={() => openReport(item)}>
           <TD className="min-w-40 font-medium">{item.title}{item.access_default ? <p className="text-xs text-muted">پیش‌فرض دسترسی</p> : null}</TD>
           <TD>{item.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD><TD>{item.mode === 'live' ? 'زنده' : 'ثابت'}</TD>
           <TD>{toPersianDigits(String(item.version))}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${item.title}`} actions={[{ id: 'view', label: "مشاهده", onSelect: () => openReport(item) }]}/></TD>

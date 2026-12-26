@@ -1646,6 +1646,17 @@
             "title": "Evidence",
             "type": "string"
           },
+          "fixed_benefits_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Benefits Irr"
+          },
           "job_title": {
             "title": "Job Title",
             "type": "string"
@@ -1673,6 +1684,17 @@
             "title": "Wage Basis",
             "type": "string"
           },
+          "wage_day_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wage Day Minutes"
+          },
           "working_terms": {
             "title": "Working Terms",
             "type": "string"
@@ -1694,6 +1716,8 @@
           "workplace",
           "wage_basis",
           "base_wage_irr",
+          "fixed_benefits_irr",
+          "wage_day_minutes",
           "working_terms",
           "additional_terms",
           "evidence",
@@ -1747,6 +1771,18 @@
             "title": "Evidence",
             "type": "string"
           },
+          "fixed_benefits_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Benefits Irr"
+          },
           "job_title": {
             "maxLength": 200,
             "minLength": 1,
@@ -1778,6 +1814,19 @@
             ],
             "title": "Wage Basis",
             "type": "string"
+          },
+          "wage_day_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wage Day Minutes"
           },
           "working_terms": {
             "maxLength": 1000,
@@ -2342,6 +2391,29 @@
             ],
             "title": "Parent Asset Id"
           },
+          "purchase_line_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Line Id"
+          },
+          "purchase_unit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Unit"
+          },
           "recognized_on": {
             "format": "date",
             "title": "Recognized On",
@@ -2373,6 +2445,8 @@
           "code",
           "name",
           "category_id",
+          "purchase_line_id",
+          "purchase_unit",
           "parent_asset_id",
           "serial_number",
           "location",
@@ -3144,87 +3218,6 @@
         "title": "Basis",
         "type": "object"
       },
-      "Batch": {
-        "additionalProperties": false,
-        "properties": {
-          "channel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel"
-          },
-          "continuation_path": {
-            "title": "Continuation Path",
-            "type": "string"
-          },
-          "digest": {
-            "title": "Digest",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/didban__assistant__batches__Item"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "question": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Question"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
-            "enum": [
-              "review",
-              "waiting",
-              "completed"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "thread_id": {
-            "format": "uuid",
-            "title": "Thread Id",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "thread_id",
-          "version",
-          "digest",
-          "channel",
-          "status",
-          "path",
-          "continuation_path",
-          "items"
-        ],
-        "title": "Batch",
-        "type": "object"
-      },
       "BranchCurrencyBasisOut": {
         "properties": {
           "as_of": {
@@ -3676,6 +3669,100 @@
           "source_path"
         ],
         "title": "BudgetReview",
+        "type": "object"
+      },
+      "CalculationOut": {
+        "properties": {
+          "amounts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Amounts",
+            "type": "object"
+          },
+          "bases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Bases",
+            "type": "object"
+          },
+          "breakdown": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Breakdown",
+            "type": "array"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "journal_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Version"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RulesRequest"
+          },
+          "work": {
+            "additionalProperties": true,
+            "title": "Work",
+            "type": "object"
+          },
+          "work_version": {
+            "minimum": 1.0,
+            "title": "Work Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "work_version",
+          "journal_version",
+          "work",
+          "policy",
+          "rules",
+          "bases",
+          "breakdown",
+          "amounts",
+          "digest"
+        ],
+        "title": "CalculationOut",
+        "type": "object"
+      },
+      "CalculationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "$ref": "#/components/schemas/RulesRequest"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "rules"
+        ],
+        "title": "CalculationRequest",
         "type": "object"
       },
       "CancelCheck": {
@@ -10045,6 +10132,93 @@
         "title": "CustodyRequest",
         "type": "object"
       },
+      "DailyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "method": {
+            "const": "daily",
+            "title": "Method",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/DailySegment"
+            },
+            "maxItems": 31,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          },
+          "source_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Source Digest",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "source_digest",
+          "evidence",
+          "method",
+          "segments"
+        ],
+        "title": "DailyRequest",
+        "type": "object"
+      },
+      "DailySegment": {
+        "additionalProperties": false,
+        "properties": {
+          "absence_days": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Absence Days",
+            "type": "integer"
+          },
+          "agreement_version": {
+            "minimum": 1.0,
+            "title": "Agreement Version",
+            "type": "integer"
+          },
+          "paid_rest_days": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Paid Rest Days",
+            "type": "integer"
+          },
+          "units": {
+            "default": 0,
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Units",
+            "type": "integer"
+          },
+          "unpaid_days": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Unpaid Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agreement_version",
+          "absence_days",
+          "paid_rest_days",
+          "unpaid_days"
+        ],
+        "title": "DailySegment",
+        "type": "object"
+      },
       "DailyUsage": {
         "properties": {
           "limit": {
@@ -10569,6 +10743,18 @@
       "DirectInvoiceLineRequest": {
         "additionalProperties": false,
         "properties": {
+          "asset_category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Category Id"
+          },
           "item_id": {
             "format": "uuid",
             "title": "Item Id",
@@ -10745,18 +10931,153 @@
             "title": "Rate Version"
           },
           "warehouse_id": {
-            "format": "uuid",
-            "title": "Warehouse Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "required": [
           "document_date",
-          "warehouse_id",
           "counterparty_id",
           "lines"
         ],
         "title": "DirectInvoiceRequest",
+        "type": "object"
+      },
+      "DirectRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "method": {
+            "const": "direct",
+            "title": "Method",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/DirectSegment"
+            },
+            "maxItems": 31,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          },
+          "source_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Source Digest",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "source_digest",
+          "evidence",
+          "method",
+          "segments"
+        ],
+        "title": "DirectRequest",
+        "type": "object"
+      },
+      "DirectSegment": {
+        "additionalProperties": false,
+        "properties": {
+          "absence_days": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Absence Days",
+            "type": "integer"
+          },
+          "agreement_version": {
+            "minimum": 1.0,
+            "title": "Agreement Version",
+            "type": "integer"
+          },
+          "overtime_minutes": {
+            "maximum": 44640.0,
+            "minimum": 0.0,
+            "title": "Overtime Minutes",
+            "type": "integer"
+          },
+          "paid_days": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Paid Days",
+            "type": "integer"
+          },
+          "paid_leave_minutes": {
+            "maximum": 44640.0,
+            "minimum": 0.0,
+            "title": "Paid Leave Minutes",
+            "type": "integer"
+          },
+          "paid_rest_days": {
+            "default": 0,
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Paid Rest Days",
+            "type": "integer"
+          },
+          "regular_minutes": {
+            "maximum": 44640.0,
+            "minimum": 0.0,
+            "title": "Regular Minutes",
+            "type": "integer"
+          },
+          "shortage_minutes": {
+            "maximum": 44640.0,
+            "minimum": 0.0,
+            "title": "Shortage Minutes",
+            "type": "integer"
+          },
+          "units": {
+            "default": 0,
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Units",
+            "type": "integer"
+          },
+          "unpaid_leave_minutes": {
+            "maximum": 44640.0,
+            "minimum": 0.0,
+            "title": "Unpaid Leave Minutes",
+            "type": "integer"
+          },
+          "worked_days": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Worked Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agreement_version",
+          "absence_days",
+          "worked_days",
+          "paid_days",
+          "regular_minutes",
+          "overtime_minutes",
+          "paid_leave_minutes",
+          "unpaid_leave_minutes",
+          "shortage_minutes"
+        ],
+        "title": "DirectSegment",
         "type": "object"
       },
       "DirectionalAmounts": {
@@ -10925,6 +11246,23 @@
       },
       "DocumentLineOut": {
         "properties": {
+          "asset_category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Category Id"
+          },
+          "assets_registered": {
+            "default": false,
+            "title": "Assets Registered",
+            "type": "boolean"
+          },
           "available_match_quantity": {
             "anyOf": [
               {
@@ -13906,6 +14244,18 @@
       },
       "InvoicePostingLineOut": {
         "properties": {
+          "asset_category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Category Id"
+          },
           "invoice_line_id": {
             "format": "uuid",
             "title": "Invoice Line Id",
@@ -14268,6 +14618,32 @@
           "owner_membership_id"
         ],
         "title": "InvoiceReminder",
+        "type": "object"
+      },
+      "InvoiceSource": {
+        "properties": {
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "line_id": {
+            "format": "uuid",
+            "title": "Line Id",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "invoice_id",
+          "line_id"
+        ],
+        "title": "InvoiceSource",
         "type": "object"
       },
       "InvoiceWithdrawalOut": {
@@ -19275,6 +19651,18 @@
       },
       "OrderLineOut": {
         "properties": {
+          "asset_category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Category Id"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -22468,6 +22856,43 @@
         "title": "Propose",
         "type": "object"
       },
+      "PurchaseBatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "source_journal_id": {
+            "format": "uuid",
+            "title": "Source Journal Id",
+            "type": "string"
+          },
+          "source_version": {
+            "minimum": 1.0,
+            "title": "Source Version",
+            "type": "integer"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseUnitRequest"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_journal_id",
+          "source_version",
+          "digest",
+          "units"
+        ],
+        "title": "PurchaseBatchRequest",
+        "type": "object"
+      },
       "PurchaseBudgetAssessmentOut": {
         "properties": {
           "actual_irr": {
@@ -23290,6 +23715,74 @@
           "return_version"
         ],
         "title": "PurchaseReturnOut",
+        "type": "object"
+      },
+      "PurchaseUnitRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "cost_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Cost Irr",
+            "type": "string"
+          },
+          "custodian": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custodian"
+          },
+          "location": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Location",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "serial_number": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial Number"
+          },
+          "unit_number": {
+            "minimum": 1.0,
+            "title": "Unit Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unit_number",
+          "code",
+          "name",
+          "location",
+          "cost_irr"
+        ],
+        "title": "PurchaseUnitRequest",
         "type": "object"
       },
       "PurchaseWorkflowRow": {
@@ -25584,6 +26077,11 @@
             "format": "date",
             "title": "Document Date",
             "type": "string"
+          },
+          "has_assets": {
+            "default": false,
+            "title": "Has Assets",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -28214,6 +28712,109 @@
           "last_run"
         ],
         "title": "RuleSummary",
+        "type": "object"
+      },
+      "RulesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bonus_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Bonus Irr",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "effective_through": {
+            "format": "date",
+            "title": "Effective Through",
+            "type": "string"
+          },
+          "employee_bps": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Employee Bps",
+            "type": "integer"
+          },
+          "employer_bps": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Employer Bps",
+            "type": "integer"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "insurance_cap_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Insurance Cap Irr"
+          },
+          "insurance_excluded_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Insurance Excluded Irr",
+            "type": "string"
+          },
+          "overtime_bps": {
+            "maximum": 100000.0,
+            "minimum": 14000.0,
+            "title": "Overtime Bps",
+            "type": "integer"
+          },
+          "payment_due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Due Date"
+          },
+          "tax_bands": {
+            "items": {
+              "$ref": "#/components/schemas/TaxBandRequest"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Tax Bands",
+            "type": "array"
+          },
+          "tax_excluded_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Tax Excluded Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "effective_from",
+          "effective_through",
+          "evidence",
+          "employee_bps",
+          "employer_bps",
+          "insurance_excluded_irr",
+          "insurance_cap_irr",
+          "tax_excluded_irr",
+          "tax_bands",
+          "overtime_bps",
+          "bonus_irr",
+          "payment_due_date"
+        ],
+        "title": "RulesRequest",
         "type": "object"
       },
       "Run": {
@@ -32730,6 +33331,35 @@
         "title": "SurplusLineOut",
         "type": "object"
       },
+      "TaxBandRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "rate_bps": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Rate Bps",
+            "type": "integer"
+          },
+          "upper_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper Irr"
+          }
+        },
+        "required": [
+          "upper_irr",
+          "rate_bps"
+        ],
+        "title": "TaxBandRequest",
+        "type": "object"
+      },
       "TaxUnitFields": {
         "properties": {
           "address": {
@@ -33873,6 +34503,76 @@
           "base_quantity"
         ],
         "title": "UnitFactorRequest",
+        "type": "object"
+      },
+      "UnitRecord": {
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "cost_irr": {
+            "title": "Cost Irr",
+            "type": "string"
+          },
+          "custodian": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custodian"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "serial_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial Number"
+          },
+          "unit_number": {
+            "title": "Unit Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unit_number",
+          "code",
+          "name",
+          "serial_number",
+          "location",
+          "custodian",
+          "cost_irr",
+          "asset_id"
+        ],
+        "title": "UnitRecord",
         "type": "object"
       },
       "UnmatchedInvoiceOut": {
@@ -35498,6 +36198,95 @@
         "title": "WithdrawInvoiceRequest",
         "type": "object"
       },
+      "WorkState": {
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "direct": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direct"
+          },
+          "journal_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Version"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved"
+          },
+          "segments": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "source": {
+            "additionalProperties": true,
+            "title": "Source",
+            "type": "object"
+          },
+          "source_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Source Digest",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "source_digest",
+          "segments",
+          "version",
+          "saved",
+          "direct",
+          "stale",
+          "closed",
+          "journal_version",
+          "confirmed"
+        ],
+        "title": "WorkState",
+        "type": "object"
+      },
       "Workbook": {
         "additionalProperties": false,
         "properties": {
@@ -35790,6 +36579,87 @@
         "title": "WorkspaceOut",
         "type": "object"
       },
+      "didban__assistant__batches__Batch": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "continuation_path": {
+            "title": "Continuation Path",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/didban__assistant__batches__Item"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Question"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "review",
+              "waiting",
+              "completed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thread_id": {
+            "format": "uuid",
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "thread_id",
+          "version",
+          "digest",
+          "channel",
+          "status",
+          "path",
+          "continuation_path",
+          "items"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
       "didban__assistant__batches__Candidate": {
         "additionalProperties": false,
         "properties": {
@@ -36069,6 +36939,48 @@
         "title": "Confirm",
         "type": "object"
       },
+      "didban__fixed_assets__purchases__Batch": {
+        "properties": {
+          "category_name": {
+            "title": "Category Name",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "source_journal_id": {
+            "format": "uuid",
+            "title": "Source Journal Id",
+            "type": "string"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "integer"
+          },
+          "total_irr": {
+            "title": "Total Irr",
+            "type": "string"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/UnitRecord"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_journal_id",
+          "source_version",
+          "digest",
+          "category_name",
+          "total_irr",
+          "units"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
       "didban__fx_rates__instrument_revaluation__Preview": {
         "properties": {
           "as_of": {
@@ -36329,6 +37241,16 @@
             "title": "Impairment Irr",
             "type": "string"
           },
+          "purchase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvoiceSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "retired_on": {
             "anyOf": [
               {
@@ -36344,6 +37266,7 @@
         },
         "required": [
           "asset",
+          "purchase",
           "as_of",
           "commissioning",
           "custody",
@@ -36696,6 +37619,31 @@
           "chat_id"
         ],
         "title": "Confirm",
+        "type": "object"
+      },
+      "didban__http__payroll_routes__ConfirmRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RulesRequest"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "rules",
+          "digest"
+        ],
+        "title": "ConfirmRequest",
         "type": "object"
       },
       "didban__http__payroll_routes__PrepareRequest": {
@@ -40020,7 +40968,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/Batch"
+                    "$ref": "#/components/schemas/didban__assistant__batches__Batch"
                   },
                   "title": "Response List Batches Api Companies  Company Id  Assistant Threads  Thread Id  Batches Get",
                   "type": "array"
@@ -40084,7 +41032,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Batch"
+                  "$ref": "#/components/schemas/didban__assistant__batches__Batch"
                 }
               }
             },
@@ -40147,7 +41095,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Batch"
+                  "$ref": "#/components/schemas/didban__assistant__batches__Batch"
                 }
               }
             },
@@ -40248,7 +41196,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Batch"
+                  "$ref": "#/components/schemas/didban__assistant__batches__Batch"
                 }
               }
             },
@@ -48213,6 +49161,160 @@
           }
         },
         "summary": "Create Category",
+        "tags": [
+          "fixed assets"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/fixed-assets/purchases/{order_id}/{invoice_id}/lines/{line_id}": {
+      "get": {
+        "operationId": "purchase_units_api_companies__company_id__fixed_assets_purchases__order_id___invoice_id__lines__line_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "line_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Line Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/didban__fixed_assets__purchases__Batch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Purchase Units",
+        "tags": [
+          "fixed assets"
+        ]
+      },
+      "post": {
+        "operationId": "complete_purchase_units_api_companies__company_id__fixed_assets_purchases__order_id___invoice_id__lines__line_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "line_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Line Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/didban__fixed_assets__purchases__Batch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Purchase Units",
         "tags": [
           "fixed assets"
         ]
@@ -57959,7 +59061,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Batch"
+                  "$ref": "#/components/schemas/didban__assistant__batches__Batch"
                 }
               }
             },
@@ -58061,7 +59163,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Batch"
+                  "$ref": "#/components/schemas/didban__assistant__batches__Batch"
                 }
               }
             },
@@ -58163,7 +59265,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Batch"
+                  "$ref": "#/components/schemas/didban__assistant__batches__Batch"
                 }
               }
             },
@@ -60529,6 +61631,349 @@
         "summary": "Post Loan Event",
         "tags": [
           "employee loans"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/monthly-work/{year}/{month}": {
+      "get": {
+        "operationId": "get_monthly_work_api_companies__company_id__payroll_employees__employee_id__monthly_work__year___month__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Month",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Monthly Work",
+        "tags": [
+          "payroll"
+        ]
+      },
+      "put": {
+        "operationId": "save_monthly_work_api_companies__company_id__payroll_employees__employee_id__monthly_work__year___month__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Month",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/DailyRequest",
+                    "direct": "#/components/schemas/DirectRequest"
+                  },
+                  "propertyName": "method"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DirectRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyRequest"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Monthly Work",
+        "tags": [
+          "payroll"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/monthly-work/{year}/{month}/confirm": {
+      "post": {
+        "operationId": "confirm_monthly_work_api_companies__company_id__payroll_employees__employee_id__monthly_work__year___month__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Month",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/didban__http__payroll_routes__ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayslipOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Monthly Work",
+        "tags": [
+          "payroll"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/monthly-work/{year}/{month}/preview": {
+      "post": {
+        "operationId": "preview_calculation_api_companies__company_id__payroll_employees__employee_id__monthly_work__year___month__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Month",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalculationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalculationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Calculation",
+        "tags": [
+          "payroll"
         ]
       }
     },

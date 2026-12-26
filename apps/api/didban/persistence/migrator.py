@@ -245,10 +245,11 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON cash_balance_verifications, cash_forecast_snapshots, "
         f"operating_cash_floor_versions TO {quoted}",
         f"GRANT SELECT, INSERT ON employment_agreement_versions, payroll_attendance_versions, "
-        f"payroll_slips, payroll_payments TO {quoted}",
+        f"payroll_monthly_work_versions, payroll_slips, payroll_payments TO {quoted}",
         f"GRANT SELECT, INSERT ON payroll_deduction_lists, payroll_deduction_list_approvals "
         f"TO {quoted}",
         f"GRANT SELECT, INSERT ON fixed_asset_categories, fixed_assets, fixed_asset_services, "
+        f"fixed_asset_purchase_units, "
         f"fixed_asset_depreciations, fixed_asset_retirements, fixed_asset_custody TO {quoted}",
         "GRANT UPDATE (retired_on, reason, evidence, proceeds_irr, instrument_kind, instrument_id) "
         f"ON fixed_asset_retirements TO {quoted}",

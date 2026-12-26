@@ -1,5 +1,9 @@
 'use client';
 
+import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
+import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
+import { HandshakeIcon } from '@phosphor-icons/react/dist/csr/Handshake';
+import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
 import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useRouter } from 'next/navigation';
@@ -38,10 +42,16 @@ export function CommitmentsView(){
     <PageHeader title="تسهیلات و ضمانت‌نامه‌ها" icon={<BankIcon size={24}/>} actions={<>{can('treasury','create')&&<>{Object.entries(commitmentLabels).map(([kind,label])=><Button key={kind} icon={<PlusIcon size={18}/>} onClick={()=>setCreating(kind as CommitmentKind)}>ثبت {label}</Button>)}</>}</>}/>
     <TreasuryRegisterNavigation current="commitments" />
     <Panel className="grid gap-4">
-      <Table stickyFirstColumn caption="تسهیلات و ضمانت‌نامه‌ها" className="[&_table]:min-w-[700px]" serverFilters={{
+      <Table stickyFirstColumn caption="تسهیلات و ضمانت‌نامه‌ها"
+        statistics={{ page: true, loading: result.loading, error: result.error, metrics: [
+          { label: 'تعداد تعهدات', kind: 'count', icon: HandshakeIcon },
+          { label: 'تعهدات فعال', kind: 'count', icon: ShieldCheckIcon, group: 'active' },
+          { label: 'در انتظار فعال‌سازی', kind: 'count', icon: ClockIcon, group: 'registered' },
+          { label: 'مبلغ تعهدات فعال', kind: 'sum', icon: CoinsIcon, group: 'active' },
+        ] }} className="[&_table]:min-w-[700px]" serverFilters={{
         1: { value: commitmentLabels[kind as keyof typeof commitmentLabels] ?? '', options: Object.values(commitmentLabels), onChange: value => { setKind(Object.entries(commitmentLabels).find(([, label]) => label === value)?.[0] ?? ''); setPage(0); } },
         3: { condition: { query: due, operator: 'max' }, maximumOnly: true, onConditionChange: filter => { setDue(filter.query); setPage(0); }, validate: filter => filter.query && !journalDateToIso(filter.query) ? 'تاریخ معتبر وارد کنید.' : undefined },
-      }} emptyContent={result.loading ? <SkeletonRows/> : result.error ? <ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/> : <EmptyState icon={<BankIcon size={40}/>} title={kind || due ? 'تعهدی مطابق فیلتر یافت نشد' : 'تعهدی ثبت نشده است'}/>}><THead><tr><TH>مرجع</TH><TH>نوع</TH><TH>طرف حساب</TH><TH type="date">سررسید</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead><tbody>{(result.data??[]).slice(0,50).map(row=><TR key={row.id} detail={`${base}/commitments/${row.id}`}><TD><TableDataLink href={`${base}/commitments/${row.id}`}>{row.reference}</TableDataLink></TD><TD>{commitmentLabels[row.kind]}</TD><TD>{refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'}</TD><TD>{formatDate(row.maturity_date)}</TD><TD className="whitespace-nowrap">{formatOrderAmount(row.amount_irr)}</TD><TD value={statusLabels[row.status]}><CommitmentBadge status={row.status}/></TD></TR>)}</tbody></Table>
+      }} emptyContent={result.loading ? <SkeletonRows/> : result.error ? <ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/> : <EmptyState icon={<BankIcon size={40}/>} title={kind || due ? 'تعهدی مطابق فیلتر یافت نشد' : 'تعهدی ثبت نشده است'}/>}><THead><tr><TH>مرجع</TH><TH>نوع</TH><TH>طرف حساب</TH><TH type="date">سررسید</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead><tbody>{(result.data??[]).slice(0,50).map(row=><TR key={row.id} statistics={{ groups: [row.status], amountIrr: row.amount_irr }} detail={`${base}/commitments/${row.id}`}><TD><TableDataLink href={`${base}/commitments/${row.id}`}>{row.reference}</TableDataLink></TD><TD>{commitmentLabels[row.kind]}</TD><TD>{refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'}</TD><TD>{formatDate(row.maturity_date)}</TD><TD className="whitespace-nowrap">{formatOrderAmount(row.amount_irr)}</TD><TD value={statusLabels[row.status]}><CommitmentBadge status={row.status}/></TD></TR>)}</tbody></Table>
       {(page>0||(result.data?.length??0)>50)&&<nav className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={(result.data?.length??0)<=50} onClick={()=>setPage(page+1)}>بعدی</Button></nav>}
     </Panel>
     <DialogPresence>{creating&&<CommitmentCreateDialog kind={creating} onClose={()=>setCreating(null)} onCreated={(row)=>router.push(`${base}/commitments/${row.id}`)}/>}</DialogPresence>

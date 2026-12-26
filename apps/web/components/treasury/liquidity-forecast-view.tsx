@@ -1,4 +1,8 @@
 'use client';
+import { TrendDownIcon } from '@phosphor-icons/react/dist/csr/TrendDown';
+import { WarningIcon } from '@phosphor-icons/react/dist/csr/Warning';
+import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
+import { MetricCard, MetricGrid } from '@/components/ui/metric-card';
 import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -64,10 +68,15 @@ function LiquidityForecast({ iso }: { iso: string }) {
   </>;
 }
 function ProjectionPanel({title,projection,onDay,onUnknown,action}:{title:string;projection:Projection;onDay:(day:ForecastDay)=>void;onUnknown:(drivers:Driver[])=>void;action?:React.ReactNode}){
-  const dated=(value:Projection['first_floor_shortfall'])=>value?<>{money(value.amount_irr)}<p className="text-xs text-muted">{formatDate(value.day)}</p></>:projection.closing_irr===null?'نامشخص':'—';
+  const dated=(value:Projection['first_floor_shortfall'])=>value?<>{money(value.amount_irr)}<p className="basis-full text-xs font-normal text-muted">{formatDate(value.day)}</p></>:projection.closing_irr===null?'نامشخص':'—';
   return <Panel className="grid gap-4">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{title}</PanelTitle>{action}</div>
-    <div className="grid gap-3 sm:grid-cols-4">{[['مانده پایان افق',money(projection.closing_irr)],['کمترین مانده',dated(projection.lowest_balance)],['اولین کسری حداقل عملیاتی',dated(projection.first_floor_shortfall)],['اولین کسری وجه نقد',dated(projection.first_negative_cash)]].map(([label,value],index)=><div className="rounded-control bg-canvas p-3" key={index}><p className="text-sm text-muted">{label}</p><div className="mt-2 font-medium tabular-nums">{value}</div></div>)}</div>
+    <MetricGrid>
+      <MetricCard label="مانده پایان افق" icon={ChartLineIcon}>{money(projection.closing_irr)}</MetricCard>
+      <MetricCard label="کمترین مانده" icon={TrendDownIcon}>{dated(projection.lowest_balance)}</MetricCard>
+      <MetricCard label="اولین کسری حداقل عملیاتی" icon={WarningIcon}>{dated(projection.first_floor_shortfall)}</MetricCard>
+      <MetricCard label="اولین کسری وجه نقد" icon={WalletIcon}>{dated(projection.first_negative_cash)}</MetricCard>
+    </MetricGrid>
     <Coverage limits={projection.coverage_limits}/>
     {projection.unknown_drivers.length>0&&<Button className="justify-self-start" variant="secondary" onClick={()=>onUnknown(projection.unknown_drivers)}>مشاهده جریان‌های نامشخص</Button>}
     <Table stickyFirstColumn caption="پیش‌بینی روزانه (ریال)" className="[&_table]:min-w-[700px]"><THead><tr><TH>روز</TH><TH>ورودی معلوم</TH><TH>خروجی معلوم</TH><TH>مانده پایان روز</TH><TH>کسری حداقل عملیاتی</TH><TH>کسری وجه نقد</TH></tr></THead><tbody>{projection.days.map(day=><TR key={day.day} detail={() => onDay(day)}><TD><TableDataButton onClick={()=>onDay(day)}>{formatDate(day.day)}</TableDataButton></TD><TD>{money(day.known_inflow_irr)}</TD><TD>{money(day.known_outflow_irr)}</TD><TD>{money(day.closing_irr)}</TD><TD>{money(day.operating_floor_shortfall_irr)}</TD><TD>{money(day.negative_cash_shortfall_irr)}</TD></TR>)}</tbody></Table>

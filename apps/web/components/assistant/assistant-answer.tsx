@@ -2,7 +2,7 @@
 import { ChoiceField } from '@/components/ui/choice-field';
 
 import { useState, type FormEvent } from 'react';
-import { CreateSettlement } from '@/components/trade/settlement-workspace';
+import { CreateSettlement } from '@/components/trade/settlement-entry';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';

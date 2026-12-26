@@ -219,6 +219,7 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
           description={<>
             <p>نسخهٔ {toPersianDigits(String(approval.version))} سند <bdi dir="ltr">{approval.provisional_number}</bdi></p>
             <p>{formatDate(approval.document_date)} · {kindLabel[approval.kind]}</p>
+            {approval.description && <p className="whitespace-pre-wrap wrap-anywhere">{approval.description}</p>}
             {closeEvidence.data && <CloseChecksTable checks={closeEvidence.data.controls}/>}
             {approval.adjustment&&<AdjustmentEvidence evidence={approval.adjustment}/>}
             {approval.kind === 'opening' && !approval.lines.length ? <p>افتتاحیهٔ بدون مانده و بدون ردیف مالی</p> : null}

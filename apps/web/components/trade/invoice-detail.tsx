@@ -20,6 +20,7 @@ import { formatJournalAmount } from '@/lib/journal-format';
 import { tradeDocumentLabel, tradeDocumentPath } from '@/lib/trade-documents';
 import { formatOrderAmount, formatOrderQuantity, orderDraftSubtotal, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
 
+import { PurchaseAssetUnits } from './purchase-asset-units';
 import { DocumentStatusBadge } from './document-status-badge';
 
 type InvoiceProps = {
@@ -52,7 +53,7 @@ export function InvoiceDetail({ invoice, order, scope, label, listPage, canViewO
     ['وضعیت', <DocumentStatusBadge key="status" status={invoice.status} />, 'status'],
   ];
   if (invoice.number) fields.unshift(['شماره فاکتور', <bdi key="number" dir="ltr">{invoice.number}</bdi>, 'reference']);
-  if (invoice.warehouse_name) fields.push(['انبار', invoice.warehouse_name, 'warehouse']);
+  if (invoice.warehouse_id) fields.push(['انبار', invoice.warehouse_name, 'warehouse']);
   if (invoice.currency_code) {
     fields.push(['مبلغ ارزی', <bdi key="currency">{invoice.original_currency_amount ? formatOrderQuantity(invoice.original_currency_amount) : '—'} {invoice.currency_code}</bdi>, 'amount']);
     fields.push(['نرخ ارز', invoice.rate_irr ? formatOrderAmount(invoice.rate_irr) : '—', 'amount']);
@@ -67,7 +68,7 @@ export function InvoiceDetail({ invoice, order, scope, label, listPage, canViewO
         <DetailIdentity reference={invoice.number ?? invoice.id.slice(0, 8)}
           status={<DocumentStatusBadge status={invoice.status} />}
           title={order?.counterparty_name || label} date={date} version={version}
-          location={invoice.warehouse_name && <span className="inline-flex items-center gap-1.5">
+          location={invoice.warehouse_id && <span className="inline-flex items-center gap-1.5">
             {detailIcon('warehouse')}{invoice.warehouse_name}
           </span>} />
       </DetailSummary>
@@ -94,6 +95,7 @@ function InvoiceLines({ invoice, order, scope, listPage, canViewOpposite, label 
   const { can } = useCompany();
   const [selected, select] = useState<TradeDocumentLine>();
   const { companyId, kind, orderId } = scope;
+  const canViewAssets = can('asset_register', 'view') && can('asset_categories', 'view') && can('journals', 'view');
   const orderPath = withOrderListPage(`${tradeOrderPath(companyId, kind)}/${orderId}`, listPage);
   const oppositePath = tradeDocumentPath({ ...scope, documentType: 'movement' });
   const exportPath = `/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/invoice/${invoice.id}`;
@@ -103,6 +105,11 @@ function InvoiceLines({ invoice, order, scope, listPage, canViewOpposite, label 
     return value ? (withUnit ? formatOrderAmount(value) : formatJournalAmount(value, 'IRR')) : '—';
   };
   const quantity = (line: TradeDocumentLine) => `${formatOrderQuantity(line.quantity)} ${line.unit}`;
+  const assetAction = (line: TradeDocumentLine) => line.asset_category_id && (
+    invoice.status === 'posted' && canViewAssets
+      ? <PurchaseAssetUnits line={line} source={{ companyId, orderId, invoiceId: invoice.id, lineId: line.id }} />
+      : <span>دارایی ثابت</span>
+  );
   const matches = (line: TradeDocumentLine) => line.matches.map(match =>
     <Link key={match.document_line_id} className="flex min-h-11 items-center gap-2 text-primary hover:underline"
       href={`${withOrderListPage(`${oppositePath}/${match.document_id}`, listPage)}#document-line-${match.document_line_id}`}>
@@ -115,7 +122,7 @@ function InvoiceLines({ invoice, order, scope, listPage, canViewOpposite, label 
     const original = orderLines.get(selected.order_line_id);
     fields.push(['قلم', selected.item_name, 'type'], ['مقدار', quantity(selected), 'group'],
       ['قیمت واحد', selected.unit_price_irr ? formatOrderAmount(selected.unit_price_irr) : '—', 'amount'], ['مبلغ ردیف', amount(selected, true), 'amount']);
-    if (invoice.warehouse_id) {
+    if (invoice.warehouse_id && !selected.asset_category_id) {
       fields.push(['مقدار سفارش', original ? `${formatOrderQuantity(original.quantity)} ${original.unit}` : '—', 'group'],
         ['قیمت واحد سفارش', formatOrderAmount(selected.order_unit_price_irr), 'amount']);
     }
@@ -145,11 +152,12 @@ function InvoiceLines({ invoice, order, scope, listPage, canViewOpposite, label 
             <div className="flex flex-wrap items-center justify-between gap-2 sm:hidden">
               <span className="text-muted">{quantity(line)}</span><bdi>{amount(line, true)}</bdi>
             </div>
+            {line.asset_category_id && <div className="mt-2">{assetAction(line)}</div>}
           </TD>
           <TD className="whitespace-nowrap max-sm:hidden">{quantity(line)}</TD>
           <TD className="text-end max-md:hidden">{line.unit_price_irr ? formatJournalAmount(line.unit_price_irr, 'IRR') : '—'}</TD>
           <TD className="text-end font-medium text-primary max-sm:hidden">{amount(line)}</TD>
-          {canViewOpposite && <TD className="max-md:hidden">{line.matches.length ? matches(line) : <span className="text-muted">بدون تطبیق</span>}</TD>}
+          {canViewOpposite && <TD className="max-md:hidden">{line.asset_category_id ? '—' : line.matches.length ? matches(line) : <span className="text-muted">بدون تطبیق</span>}</TD>}
         </TR>
       ))}</tbody>
     </Table>

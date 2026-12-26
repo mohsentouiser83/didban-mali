@@ -32,6 +32,8 @@ export type TradeDocumentInput = {
 };
 
 export type TradeDocumentLine = Omit<TradeDocumentLineInput, 'unit_price_irr' | 'matches'> & {
+  asset_category_id?: string | null;
+  assets_registered?: boolean;
   id: string;
   position: number;
   item_name: string;
@@ -131,6 +133,7 @@ export type PurchaseInvoicePosting = TradePostingJournal & {
   currency_code?:string|null; original_amount?:string|null; open_original_amount?:string|null; rate_irr?:string|null; rate_source?:string|null; rate_version?:string|null; rate_effective_date?:string|null;
   lines: {
     invoice_line_id: string;
+    asset_category_id?: string | null;
     item_name: string;
     unit: string;
     quantity: string;
@@ -300,6 +303,7 @@ export type InvoiceRegisterRow = {
   document_date: string;
   status: TradeDocumentStatus;
   is_service: boolean;
+  has_assets: boolean;
   amount_irr: string | null;
   currency_code?:string|null; original_amount?:string|null;
 };
@@ -322,9 +326,10 @@ export function createServiceInvoice(id: string, body: ServiceInvoiceInput, key:
 }
 
 
-export type DirectInvoiceInput = Omit<TradeDocumentInput,'lines'> & {
+export type DirectInvoiceInput = Omit<TradeDocumentInput,'lines' | 'warehouse_id'> & {
+  warehouse_id: string | null;
   branch_id:string|null; counterparty_id:string;
-  lines: {item_id:string;quantity:string;unit_price_irr?:string|null;unit_price_currency?:string|null;unit_discount?:string|null}[];
+  lines: {item_id:string;quantity:string;unit_price_irr?:string|null;unit_price_currency?:string|null;unit_discount?:string|null;asset_category_id?:string}[];
 };
 export function createDirectInvoice(id:string,kind:OrderKind,body:DirectInvoiceInput,key:string) {
   return apiRequest<{order_id:string;invoice:TradeDocument}>(`/api/companies/${id}/trade/${kind}/direct-invoices`,{method:'POST',body,headers:{'Idempotency-Key':key}});

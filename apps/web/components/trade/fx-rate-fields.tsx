@@ -15,7 +15,7 @@ import { formatDate } from '@/lib/format';
 import { latinDigits } from '@/lib/journal-format';
 import { formatOrderQuantity } from '@/lib/trade-orders';
 
-export function FxRateFields({prefix,currency,rate,setCurrency,setRate,date,fixedCurrency=false,optionalRate=false,rateField="rate_version",rateError,rateLabel}:{fixedCurrency?:boolean;optionalRate?:boolean;rateField?:string;rateError?:string;rateLabel?:string;prefix:string;currency:string;rate:FxRate|null;setCurrency:(value:string)=>void;setRate:(value:FxRate|null)=>void;date:string|null}){
+export function FxRateFields({prefix,currency,rate,setCurrency,setRate,date,fixedCurrency=false,optionalRate=false,rateField="rate_version",rateError,rateLabel,inSummary,disabled}:{inSummary?:boolean;disabled?:boolean;fixedCurrency?:boolean;optionalRate?:boolean;rateField?:string;rateError?:string;rateLabel?:string;prefix:string;currency:string;rate:FxRate|null;setCurrency:(value:string)=>void;setRate:(value:FxRate|null)=>void;date:string|null}){
   const {company:{company_id:id},can}=useCompany();
   const [dialog,setDialog]=useState<'manual'|'proposal'|null>(null);
   const currencies=useResource(can('company_settings','view')?`fx-currencies:${id}`:null,(signal)=>masterApi.currencies(id,signal));
@@ -24,12 +24,12 @@ export function FxRateFields({prefix,currency,rate,setCurrency,setRate,date,fixe
   const eligible=(rates.data??[]).filter((row)=>date&&row.effective_date<=date);
   const source=currencies.data?.find(row=>row.code===currency)?.default_rate_source??'';
   if(!can('company_settings','view'))return null;
-  return <div className="space-y-3">
-    <SelectField id={`${prefix}-currency_code`} label="ارز سند" disabled={fixedCurrency} value={currency} options={[{value:'',label:'ریال'},...(currencies.data??[]).filter((row)=>row.code!=='IRR').map((row)=>({value:row.code,label:`${row.name} · ${row.code}`}))]} onChange={(e)=>{setCurrency(e.target.value);setRate(null);setDialog(null);}}/>
+  return <div className={inSummary && currency ? "col-span-full grid gap-2 sm:grid-cols-2" : "min-w-0 space-y-3"}>
+    <SelectField id={`${prefix}-currency_code`} label="ارز سند" className={inSummary ? "bg-surface" : undefined} disabled={fixedCurrency || disabled} value={currency} options={[{value:'',label:'ریال'},...(currencies.data??[]).filter((row)=>row.code!=='IRR').map((row)=>({value:row.code,label:`${row.name} · ${row.code}`}))]} onChange={(e)=>{setCurrency(e.target.value);setRate(null);setDialog(null);}}/>
     {currency?<>
-      <SelectField id={`${prefix}-${rateField}`} error={rateError} label={rateLabel??(optionalRate?"نسخه نرخ (در صورت نیاز)":"نسخه نرخ ثبت‌شده")} required={!optionalRate} value={rate?`${rate.effective_date}:${rate.version}`:''} placeholder="انتخاب نرخ" options={eligible.map((row)=>({value:`${row.effective_date}:${row.version}`,label:`${formatDate(row.effective_date)} · ${formatOrderQuantity(row.rate_irr)} ریال · نسخه ${row.version}`}))} disabled={rates.loading} onChange={(e)=>setRate(eligible.find((row)=>`${row.effective_date}:${row.version}`===e.target.value)??null)}/>
-      {rate?<p className="text-sm text-muted">منبع {rate.source} · {rate.source_evidence}</p>:null}
-      {can('company_settings','edit')&&date?<div className="flex flex-wrap gap-2">
+      <SelectField id={`${prefix}-${rateField}`} error={rateError} label={rateLabel??(optionalRate?"نسخه نرخ (در صورت نیاز)":"نسخه نرخ ثبت‌شده")} required={!optionalRate} value={rate?`${rate.effective_date}:${rate.version}`:''} placeholder="انتخاب نرخ" options={eligible.map((row)=>({value:`${row.effective_date}:${row.version}`,label:`${formatDate(row.effective_date)} · ${formatOrderQuantity(row.rate_irr)} ریال · نسخه ${row.version}`}))} className={inSummary ? "bg-surface" : undefined} disabled={rates.loading || disabled} onChange={(e)=>setRate(eligible.find((row)=>`${row.effective_date}:${row.version}`===e.target.value)??null)}/>
+      {rate?<p className="col-span-full text-sm text-muted">منبع {rate.source} · {rate.source_evidence}</p>:null}
+      {can('company_settings','edit')&&date&&!disabled?<div className="col-span-full flex flex-wrap gap-2">
         {proposal.data?.proposed_rate_irr?<Button type="button" variant="secondary" onClick={()=>setDialog('proposal')}>تأیید نرخ پیشنهادی {formatOrderQuantity(proposal.data.proposed_rate_irr)} ریال</Button>:null}
         <Button type="button" variant="secondary" onClick={()=>setDialog('manual')}>ثبت و تأیید نرخ دستی</Button>
       </div>:null}
@@ -57,7 +57,7 @@ function RateConfirmationDialog({currency,date,defaultSource,proposal,onClose,on
     }));
     if(confirmed)onSaved(confirmed);
   }
-  return <Dialog open title={manual?'ثبت و تأیید نرخ دستی':'تأیید نرخ پیشنهادی'} onClose={()=>{if(!busy)onClose();}} footer={<Button type="button" busy={busy} onClick={()=>void save()}>ثبت تأیید نرخ</Button>}>
+  return <Dialog open title={manual?'ثبت و تأیید نرخ دستی':'تأیید نرخ پیشنهادی'} onClose={()=>{if(!busy)onClose();}} headerActions={<Button type="button" busy={busy} onClick={()=>void save()}>ثبت تأیید نرخ</Button>}>
     <div className="space-y-3"><p>{currency} · {formatDate(date)}</p>
       {manual?<><TextField id="confirm-fx-rate-rate_irr" label="نرخ ریالی" required ltr value={rate} onChange={e=>setRate(e.target.value)} error={fieldErrors.rate_irr}/><TextField id="confirm-fx-rate-source" label="منبع نرخ" required value={source} onChange={e=>setSource(e.target.value)} error={fieldErrors.source}/></>:<p>{formatOrderQuantity(proposal!.proposed_rate_irr!)} ریال · {formatDate(proposal!.proposed_effective_date!)} · نسخه {proposal!.proposed_version} · {proposal!.proposed_source}</p>}
       <TextField id="confirm-fx-rate-evidence" label="مدرک نرخ" required value={evidence} onChange={e=>setEvidence(e.target.value)} error={fieldErrors.evidence}/>

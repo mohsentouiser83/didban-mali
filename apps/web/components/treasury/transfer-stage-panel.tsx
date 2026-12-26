@@ -30,8 +30,8 @@ export function TransferStagePanel({ record, kind, onUpdated }: {
   const toast = useToast();
   const hasJournalView = can('journals', 'view');
   const ready = record.status !== 'reversed' && (kind === 'dispatch' || record.dispatch?.status === 'posted');
-  const canPrepare = ready && stage?.status !== 'posted' && can('treasury', 'create') && can('journals', 'create') && hasJournalView;
-  const canPost = ready && stage?.status === 'draft' && hasJournalView && can('treasury', 'approve') && can('journals', 'approve') && can('journals', 'post');
+  const canPrepare = ready && stage?.status !== 'posted' && can('treasury_transfers', 'create') && can('journals', 'create') && hasJournalView;
+  const canPost = ready && stage?.status === 'draft' && hasJournalView && can('treasury_transfers', 'approve') && can('journals', 'approve') && can('journals', 'post');
   const iso = kind === 'dispatch' ? record.transfer_date : journalDateToIso(date);
   const dirty = evidence.trim() !== (stage?.evidence ?? '') || iso !== stage?.stage_date;
 

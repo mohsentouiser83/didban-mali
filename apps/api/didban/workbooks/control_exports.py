@@ -297,6 +297,8 @@ def payroll_agreements(
             "محل کار",
             "مبنای مزد",
             "مزد پایه",
+            "مزایای ثابت ۳۰ روز",
+            "دقایق مبنای مزد روزانه",
             "شرایط کار",
             "شرایط تکمیلی",
             "مدرک",
@@ -315,6 +317,9 @@ def payroll_agreements(
                 row.workplace,
                 _WAGE_BASIS[row.wage_basis],
                 display_amount(money(row.base_wage_irr), unit),
+                (display_amount(money(row.fixed_benefits_irr), unit)
+                 if row.fixed_benefits_irr is not None else None),
+                row.wage_day_minutes,
                 row.working_terms,
                 row.additional_terms,
                 row.evidence,

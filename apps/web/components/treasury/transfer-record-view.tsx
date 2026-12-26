@@ -52,7 +52,7 @@ export function TransferRecordView({ transferId }: { transferId: string }) {
         <DetailActions>
           {record.bank_fee_document_id && <ButtonLink variant="soft" icon={detailIcon('evidence')}
             href={`${base}/operations/${record.bank_fee_document_id}`}>سند کارمزد بانکی</ButtonLink>}
-          {record?.status === 'reversed' && can('treasury', 'create') && transfers.data && !replacement && !transfers.error &&
+          {record?.status === 'reversed' && can('treasury_transfers', 'create') && transfers.data && !replacement && !transfers.error &&
             <Button icon={detailIcon('add')} onClick={() => setReplacing(true)}>ثبت جایگزین</Button>}
           {record.replaces_transfer_id && <ButtonLink variant="soft" icon={detailIcon('link')} href={`${base}/transfers/${record.replaces_transfer_id}`}>مشاهدهٔ انتقال اصلی</ButtonLink>}
           {replacement && <ButtonLink variant="soft" icon={detailIcon('link')} href={`${base}/transfers/${replacement.id}`}>مشاهدهٔ انتقال جایگزین</ButtonLink>}
