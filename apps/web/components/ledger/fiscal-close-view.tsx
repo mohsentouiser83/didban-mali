@@ -138,7 +138,7 @@ export function FiscalCloseView({ year, embedded = false }: { year: number; embe
         </> },
         { value: "cases", label: "پرونده‌های مغایرت", content: <>
           <Panel className="grid gap-3"><PanelTitle>پرونده‌های مغایرت</PanelTitle>{cases.loading ? <SkeletonRows/> : cases.error ? <ErrorState message={errorMessage(cases.error)} action={<Button onClick={cases.reload}>تلاش مجدد</Button>}/> : <Table stickyFirstColumn caption="پرونده‌های رسیدگی پایان دوره"
-        statistics={{ page: true, metrics: [
+        statistics={{ metrics: [
           { label: 'تعداد پرونده‌ها', kind: 'count', icon: FoldersIcon },
           { label: 'باز', kind: 'count', icon: FolderOpenIcon, group: 'open' },
           { label: 'رسیدگی‌شده', kind: 'count', icon: CheckCircleIcon, group: 'resolved' },
@@ -151,7 +151,7 @@ export function FiscalCloseView({ year, embedded = false }: { year: number; embe
         </> },
         { value: "packages", label: "بسته‌های پایان دوره", content: <>
           <Panel className="grid gap-3"><div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>بسته‌های ثابت پایان دوره</PanelTitle>{can('reports', 'create') && <Button icon={detailIcon('add')} variant="primary" disabled={!period.is_closed} onClick={() => { setPackageKey(crypto.randomUUID()); packageForm.clearErrors(); setDialog('package'); }}>ایجاد بسته پایان دوره</Button>}</div>{!period.is_closed && <p className="text-sm text-muted">ایجاد نسخه جدید پس از بستن سال مالی امکان‌پذیر است.</p>}{packages.loading ? <SkeletonRows/> : packages.error ? <ErrorState message={errorMessage(packages.error)} action={<Button onClick={packages.reload}>تلاش مجدد</Button>}/> : <Table caption="نسخه‌های بسته پایان دوره"
-        statistics={{ page: true, metrics: [
+        statistics={{ metrics: [
           { label: 'تعداد نسخه‌ها', kind: 'count', icon: StackIcon },
           { label: 'تأیید‌شده', kind: 'count', icon: SealCheckIcon, group: 'approved' },
           { label: 'در انتظار تأیید', kind: 'count', icon: HourglassIcon, group: 'pending' },

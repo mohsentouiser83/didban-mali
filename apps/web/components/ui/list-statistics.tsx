@@ -18,7 +18,6 @@ export type Metric = {
 
 export type ListStatistics = {
   metrics: [Metric, Metric, Metric, Metric];
-  page?: boolean;
   loading?: boolean;
   error?: unknown;
 };
@@ -40,7 +39,6 @@ export function ListStatistics({ statistics, rows }: { statistics: ListStatistic
   if (statistics.error) return null;
   return (
     <div className="border-b border-border p-4">
-      {statistics.page && <p className="mb-2 text-xs text-muted">آمار این صفحه</p>}
       <MetricGrid loading={statistics.loading}>
         {statistics.metrics.map(metric => {
           const value = statistics.loading ? null : metricValue(metric, rows);

@@ -49,7 +49,7 @@ export function InventoryRecordsView(){
     <PageHeader icon={<ArchiveBoxIcon size={24}/>} title="انبارگردانی" actions={can('inventory','create')&&can('items','view')&&can('warehouses','view')?<Button onClick={()=>setAdding(true)}>ثبت شمارش</Button>:null}/>
     <Panel className="space-y-3">
     {counts.loading?<SkeletonRows/>:counts.error?<ErrorState message={errorMessage(counts.error)}/>:<Table caption="سوابق انبارگردانی"
-        statistics={{ page: true, metrics: [
+        statistics={{ metrics: [
           { label: 'تعداد انبارگردانی‌ها', kind: 'count', icon: ClipboardTextIcon },
           { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },
           { label: 'تأیید شمارش', kind: 'count', icon: SealCheckIcon, group: 'confirmed' },

@@ -35,7 +35,6 @@ import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { useSettlementRegister } from '@/hooks/use-settlement-registers';
 import { errorMessage } from '@/lib/api/messages';
 import { settlementsApi, type Direction, type Settlement } from '@/lib/api/settlements';
-import { useAllocationCommands } from '@/hooks/use-settlement-commands';
 import { useSettlementAllocations } from '@/hooks/use-settlement-allocations';
 import { DocumentEntryLines, DocumentEntryRow } from '@/components/ui/document-entry';
 import { bankDetails, TreasuryRecord } from '@/components/treasury/treasury-summary';
@@ -113,7 +112,7 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
         <WorkbookImportButton kind="settlement-drafts" title="ورود پیش‌نویس دریافت و پرداخت" label="ورود پیش‌نویس از اکسل" onConfirmed={list.reload} />
       </TableExchange>}
       {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)}
-        action={<Button onClick={list.reload}>تلاش مجدد</Button>} /> : <Table assistantRows stickyFirstColumn caption={title}
+        action={<Button onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption={title}
         statistics={{ metrics: [
           { label: 'تعداد اسناد', kind: 'count', icon: FilesIcon },
           amounts[0],
@@ -174,7 +173,7 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
   </>;
 }
 
-export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline?: boolean; item: Settlement; onClose?: () => void; onUpdated: (item: Settlement) => void }) {
+function SettlementDetails({ item, onUpdated }: { item: Settlement; onUpdated: (item: Settlement) => void }) {
   const { company: { company_id: id }, can } = useCompany();
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
@@ -204,9 +203,8 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
       fieldMap[`allocations.${index}.${field}`] = `allocations.${row.invoice_id}`;
     }
   });
-  const prefix = inline ? 'assistant-review-' + item.direction : 'settlement-review';
+  const prefix = 'settlement-review';
   const { busy, fieldErrors, formError, submit, reject, clearFieldErrors, clearErrors } = useFormSubmit(prefix, fieldMap);
-  useAllocationCommands(item, review, !!inline && canPrepare, busy);
   const reviewDirty = canPrepare && (evidence.trim() !== (item.evidence ?? '') || review.dirty);
   const reviewBlocked = canPrepare && (openItems.loading || Boolean(openItems.error) || Object.keys(review.errors).length > 0);
   const advanceLabel = item.direction === 'receipt' ? 'پیش‌دریافت' : 'پیش‌پرداخت';
@@ -267,7 +265,7 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
     ) : undefined;
   const content = (
     <div className="flex flex-col gap-4">
-      <TreasuryRecord embedded={inline} label={item.direction === 'receipt' ? 'مبلغ دریافت' : 'مبلغ پرداخت'}
+      <TreasuryRecord label={item.direction === 'receipt' ? 'مبلغ دریافت' : 'مبلغ پرداخت'}
         amount={item.amount_irr} details={[
           ...bankDetails(item.amount_irr, item.bank_fee_irr, item.direction),
           ...(item.currency_code && item.original_amount ? [
@@ -313,13 +311,13 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
             totals={remaining !== null && <p className="rounded-control bg-analytical-soft p-3 text-sm" role="status">
               {review.errors.allocations ? 'مبلغ تخصیص‌نیافته' : advanceLabel} <bdi>{remaining} {unit}</bdi>
             </p>}>
-            {review.rows.map((row, index) => {
+            {review.rows.map(row => {
               const field = `allocations.${row.invoice_id}`;
               const value = review.values[row.invoice_id] ?? '';
               const allocation = review.allocations.find(entry => entry.invoice_id === row.invoice_id);
               return <DocumentEntryRow key={row.invoice_id} label={`فاکتور ${row.invoice_reference}`} className="max-sm:grid-cols-1">
                 <div className="min-w-0">
-                  <p className="wrap-anywhere">{inline && <span className="text-muted">ردیف {toPersianDigits(String(index + 1))} · </span>}{row.invoice_reference}</p>
+                  <p className="wrap-anywhere">{row.invoice_reference}</p>
                   <p className="text-sm text-muted">ماندهٔ باز {item.currency_code
                     ? row.open_original_amount ? `${formatOrderQuantity(row.open_original_amount)} ${unit}` : '—'
                     : money(row.open_irr)}</p>
@@ -380,7 +378,7 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
   );
   return <>
     <PageHeader icon={<ReceiptIcon size={24} />} title={item.direction === 'receipt' ? 'سند دریافت' : 'سند پرداخت'}
-      actions={<>{actions}{inline && onClose && <Button variant="secondary" disabled={busy} onClick={onClose}>بستن</Button>}</>} />
+      actions={actions} />
     {content}
   </>;
 }

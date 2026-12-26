@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from json import dumps, loads
 from unittest.mock import patch
+from urllib.parse import quote
 from uuid import UUID
 
 import pytest
@@ -402,6 +403,66 @@ def test_delivery_retry_can_renew_after_unconfigured_checks(books):  # noqa: F81
     assert _ok(manager.get(f"{path}/{retryable['id']}"))["status"] == "accepted"
     assert manager.post(retry_path, json=review).status_code == 409
     assert len(recorder.messages) == 1
+
+
+def test_chat_attachments_are_private_idempotent_and_download_only(books, tmp_path, monkeypatch):  # noqa: F811
+    from didban.settings import get_settings
+
+    monkeypatch.setenv("DIDBAN_PRIVATE_STORAGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    manager = books.manager
+    threads = f"{books.base}/assistant/threads"
+    thread = f"{threads}/{_created(manager.post(threads))['id']}"
+    path = f"{thread}/attachments"
+    filename = quote("گزارش نمونه.html")
+    headers = {"Idempotency-Key": "file-1", "X-Didban-Source-Name": filename}
+    content = b"<html>test</html>\x00"
+    uploaded = _created(manager.post(path, headers=headers, content=content))
+    assert _created(manager.post(path, headers=headers, content=content)) == uploaded
+    assert manager.post(path, headers=headers, content=b"other").status_code == 409
+    assert _ok(manager.get(thread)) == [uploaded]
+    assert uploaded["result"]["title"] == "گزارش نمونه.html"
+    assert uploaded["context"] == {"size_bytes": str(len(content))}
+    assert "storage_key" not in dumps(uploaded)
+    url = uploaded["result"]["path"]
+    response = manager.get(url)
+    assert response.content == content
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert response.headers["content-disposition"] == f"attachment; filename*=UTF-8''{filename}"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert books.owner.get(url).status_code == 404
+    assert books.owner.post(path, headers=headers, content=content).status_code == 404
+    other = _created(manager.post(threads))["id"]
+    assert manager.get(f"{threads}/{other}/attachments/{uploaded['id']}").status_code == 404
+    profile = _created(
+        books.admin.post(
+            f"{books.base}/access-profiles",
+            json={"name": "Limited", "permissions": [["periods", "view"]]},
+        )
+    )
+    _ok(
+        books.admin.put(
+            f"{books.base}/members/{books.manager_membership}/access-profiles",
+            json={"version": 1, "profile_ids": [profile["id"]]},
+        )
+    )
+    assert _ok(manager.get(thread)) == []
+    assert manager.get(url).status_code == 403
+    assert manager.post(path, headers=headers, content=content).status_code == 403
+
+
+def test_chat_attachments_enforce_size_name_and_waiting_question(books):  # noqa: F811
+    manager = books.manager
+    threads = f"{books.base}/assistant/threads"
+    thread = f"{threads}/{_created(manager.post(threads))['id']}"
+    path = f"{thread}/attachments"
+    headers = {"Idempotency-Key": "file-2", "X-Didban-Source-Name": "sample.bin"}
+    assert manager.post(path, headers=headers, content=b"x" * (5 * 1024**2 + 1)).status_code == 413
+    invalid = {**headers, "X-Didban-Source-Name": "..%2Ftest.bin"}
+    assert manager.post(path, headers=invalid, content=b"x").status_code == 422
+    _ok(manager.post(f"{thread}/text", json={"text": "گزارش سود و زیان", "request_key": "report"}))
+    assert manager.post(path, headers=headers, content=b"x").status_code == 409
+    assert len(_ok(manager.get(thread))) == 1
 
 
 def test_specialized_invoice_intake_is_private_idempotent_and_validates_model_output(books):  # noqa: F811

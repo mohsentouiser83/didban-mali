@@ -5,12 +5,15 @@ from __future__ import annotations
 import uuid
 from datetime import date
 from typing import Annotated, Any
+from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from didban.assistant import batches, pending, service
 from didban.http.access_routes import company_scope
+from didban.http.errors import ApiError
 from didban.http.security import CurrentActor
 from didban.http.standard_report_routes import Version
 from didban.integrations import model_usage
@@ -18,6 +21,9 @@ from didban.reporting.explanations import Explanation
 from didban.reporting.studio import Name
 
 router = APIRouter(prefix="/api/companies/{company_id}/assistant", tags=["assistant"])
+_BINARY_CONTENT = {
+    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+}
 
 
 @router.get("/model-usage")
@@ -60,6 +66,84 @@ def history(
 ) -> list[service.Request]:
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         return service.history(session, access, thread_id)
+
+
+@router.post(
+    "/threads/{thread_id}/attachments",
+    status_code=201,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": _BINARY_CONTENT,
+        },
+    },
+)
+async def upload_attachment(
+    company_id: uuid.UUID,
+    thread_id: uuid.UUID,
+    actor: CurrentActor,
+    request: Request,
+    request_key: Annotated[Name, Header(alias="Idempotency-Key")],
+    filename: Annotated[
+        str, Header(
+            alias="X-Didban-Source-Name", min_length=1, max_length=service.MAX_FILENAME_BYTES * 3
+        )
+    ],
+) -> service.Request:
+    try:
+        name = unquote(filename, errors="strict")
+    except UnicodeDecodeError as exc:
+        raise ApiError(422, "invalid_input", "invalid attachment filename", field="file") from exc
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > service.MAX_ATTACHMENT_BYTES:
+            raise ApiError(
+                status.HTTP_413_CONTENT_TOO_LARGE,
+                "attachment_too_large",
+                "attachment exceeds 5 MiB",
+                field="file",
+            )
+        content.extend(chunk)
+    return await run_in_threadpool(
+        _attach, company_id, thread_id, actor, request_key, name, bytes(content)
+    )
+
+
+def _attach(
+    company_id: uuid.UUID,
+    thread_id: uuid.UUID,
+    actor: CurrentActor,
+    request_key: str,
+    filename: str,
+    content: bytes,
+) -> service.Request:
+    with company_scope(actor, company_id) as (session, access):
+        return service.attach(session, access, thread_id, request_key, filename, content)
+
+
+@router.get(
+    "/threads/{thread_id}/attachments/{attachment_id}",
+    response_class=Response,
+    responses={200: {"content": _BINARY_CONTENT}},
+)
+def download_attachment(
+    company_id: uuid.UUID,
+    thread_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    actor: CurrentActor,
+) -> Response:
+    with company_scope(actor, company_id) as (session, access):
+        name, content = service.download_attachment(session, access, thread_id, attachment_id)
+    return Response(
+        content,
+        media_type="application/octet-stream",
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+        },
+    )
 
 
 @router.post("/threads/{thread_id}/requests")

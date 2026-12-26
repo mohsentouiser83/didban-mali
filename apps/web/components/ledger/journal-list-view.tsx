@@ -94,7 +94,7 @@ function JournalList({ year, periodLoading, initial }: {
         ) : null}
         <Table stickyFirstColumn className="max-md:[&_tr>:first-child]:static"
           caption="شماره، تاریخ، تفصیلی، مبلغ و وضعیت اسناد حسابداری"
-          statistics={{ page: true, loading: periodLoading || result.loading || searchText.trim() !== search,
+          statistics={{ loading: periodLoading || result.loading || searchText.trim() !== search,
             error: result.error, metrics: [
               { label: 'تعداد اسناد', kind: 'count', icon: FilesIcon },
               { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },

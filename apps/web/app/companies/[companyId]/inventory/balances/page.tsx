@@ -37,7 +37,7 @@ function Balances() {
   return <>
     <PageHeader title="موجودی انبار" icon={<WarehouseIcon size={24} />} />
     <Panel className="space-y-4">
-      <Table assistantRows stickyFirstColumn caption="موجودی انبار" emptyContent={empty} searchScope="page">
+      <Table stickyFirstColumn caption="موجودی انبار" emptyContent={empty} searchScope="page">
         <THead><tr><TH>کالا</TH><TH>انبار</TH><TH>وضعیت</TH><TH>مالکیت</TH><TH>موجودی</TH>
           <TH>رزرو</TH><TH>قابل فروش</TH><TH>گردش</TH></tr></THead>
         <tbody>{rows.slice(0, size).map(row => {

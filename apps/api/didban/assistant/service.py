@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from didban import storage
 from didban.access.permissions import TRADE_ORDER_MODULES
 from didban.access.service import CompanyAccess
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
@@ -33,7 +35,10 @@ from didban.workbooks.targets import Kind as WorkbookKind
 
 BATCH_OPERATION = "invoice_batch"
 VOICE_OPERATION = "voice_note"
-SPECIAL_OPERATIONS = frozenset({BATCH_OPERATION, VOICE_OPERATION})
+ATTACHMENT_OPERATION = "chat_attachment"
+SPECIAL_OPERATIONS = frozenset({BATCH_OPERATION, VOICE_OPERATION, ATTACHMENT_OPERATION})
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_FILENAME_BYTES = 255
 Channel = Literal["application", "telegram", "bale"]
 
 Quantity = Annotated[str, Field(pattern=r"^[0-9]{1,24}(\.[0-9]{1,6})?$")]
@@ -309,11 +314,34 @@ def _authorize_result(
         settlements.get(session, access, uuid.UUID(event.result["record_id"]))
 
 
+def _can_attach(access: CompanyAccess) -> bool:
+    return access.membership_id is not None and (
+        access.can("reports", "view")
+        or any(access.can(module, "create") for module in ("sales", "purchasing", "settlements"))
+    )
+
+
+def _attachment_view(event: AssistantRequestEvent) -> Request:
+    name = event.intent["filename"]
+    path = (
+        f"/api/companies/{event.company_id}/assistant/threads/{event.thread_id}"
+        f"/attachments/{event.request_id}"
+    )
+    return Request(
+        event.request_id, event.version, ATTACHMENT_OPERATION, event.status, None, None,
+        Result(path, event.request_id, event.version, name), event.channel,
+        {"size_bytes": str(event.intent["size_bytes"])},
+    )
+
+
 def history(session: Session, access: CompanyAccess, thread_id: uuid.UUID) -> list[Request]:
     require_thread(session, access, thread_id)
     items = latest_events(session, access, thread_id)
     visible = []
     for item in sorted(items, key=lambda value: value.created_at):
+        if item.intent["operation"] == ATTACHMENT_OPERATION and _can_attach(access):
+            visible.append(_attachment_view(item))
+            continue
         if item.intent["operation"] in SPECIAL_OPERATIONS:
             continue
         intent = _event_intent(item)
@@ -466,6 +494,105 @@ def _advance(
     return _view(event)
 
 
+def _reserve_request(
+    session: Session,
+    access: CompanyAccess,
+    thread_id: uuid.UUID,
+    request_key: str,
+    token: str,
+    reserved_request_id: uuid.UUID | None = None,
+) -> tuple[uuid.UUID, AssistantRequestEvent | None]:
+    existing = session.scalar(
+        select(AssistantRequest).where(
+            AssistantRequest.company_id == access.company_id,
+            AssistantRequest.thread_id == thread_id,
+            AssistantRequest.request_key == request_key,
+        )
+    )
+    if existing is not None:
+        if existing.request_digest != token:
+            raise ConflictError("assistant request key is already in use", field_name="request_key")
+        return existing.id, latest_events(session, access, thread_id, existing.id)[0]
+    if any(item.status == "waiting" for item in latest_events(session, access, thread_id)):
+        raise ConflictError("answer the current essential clarification first")
+    request_id = reserved_request_id or uuid.uuid4()
+    session.add(
+        AssistantRequest(
+            company_id=access.company_id,
+            thread_id=thread_id,
+            id=request_id,
+            request_key=request_key,
+            request_digest=token,
+        )
+    )
+    session.flush()
+    return request_id, None
+
+
+def attach(
+    session: Session,
+    access: CompanyAccess,
+    thread_id: uuid.UUID,
+    request_key: str,
+    filename: str,
+    content: bytes,
+) -> Request:
+    lock_thread(session, access, thread_id)
+    if not _can_attach(access):
+        raise PermissionDeniedError("missing permission for assistant attachments")
+    if (
+        not filename.strip()
+        or filename in {".", ".."}
+        or len(filename.encode()) > MAX_FILENAME_BYTES
+        or re.search(r"[/\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]", filename)
+    ):
+        raise InvalidInputError("invalid attachment filename", field_name="file")
+    if len(content) > MAX_ATTACHMENT_BYTES:
+        raise InvalidInputError("attachment exceeds 5 MiB", field_name="file")
+    sha256 = hashlib.sha256(content).hexdigest()
+    token = digest((ATTACHMENT_OPERATION, filename, sha256))
+    request_id, prior = _reserve_request(session, access, thread_id, request_key, token)
+    if prior:
+        return _attachment_view(prior)
+    stored = storage.put(access.company_id, "assistant-attachment", content)
+    event = AssistantRequestEvent(
+        company_id=access.company_id,
+        thread_id=thread_id,
+        request_id=request_id,
+        version=1,
+        channel="application",
+        status="completed",
+        intent={
+            "operation": ATTACHMENT_OPERATION,
+            "filename": filename,
+            "size_bytes": stored.size,
+            "sha256": stored.sha256,
+        },
+        result={"storage_key": stored.key},
+    )
+    session.add(event)
+    return _attachment_view(event)
+
+
+def download_attachment(
+    session: Session, access: CompanyAccess, thread_id: uuid.UUID, attachment_id: uuid.UUID
+) -> tuple[str, bytes]:
+    require_thread(session, access, thread_id)
+    if not _can_attach(access):
+        raise PermissionDeniedError("missing permission for assistant attachments")
+    events = latest_events(session, access, thread_id, attachment_id)
+    if not events or events[0].intent["operation"] != ATTACHMENT_OPERATION:
+        raise NotFoundError("assistant attachment not found")
+    event = events[0]
+    if event.result is None:
+        raise NotFoundError("assistant attachment not found")
+    try:
+        content = storage.read(event.result["storage_key"], event.intent["sha256"])
+    except OSError as exc:
+        raise ConflictError("assistant attachment unavailable") from exc
+    return event.intent["filename"], content
+
+
 def submit(
     session: Session,
     access: CompanyAccess,
@@ -480,34 +607,14 @@ def submit(
     lock_thread(session, access, thread_id)
     _authorize(access, intent, execute=True)
     token = digest(intent.model_dump(mode="json"))
-    existing = session.scalar(
-        select(AssistantRequest).where(
-            AssistantRequest.company_id == access.company_id,
-            AssistantRequest.thread_id == thread_id,
-            AssistantRequest.request_key == request_key,
-        )
+    request_id, event = _reserve_request(
+        session, access, thread_id, request_key, token, reserved_request_id
     )
-    if existing is not None:
-        if existing.request_digest != token:
-            raise ConflictError("assistant request key is already in use", field_name="request_key")
-        event = latest_events(session, access, thread_id, existing.id)[0]
+    if event is not None:
         if event.intent["operation"] in SPECIAL_OPERATIONS:
             raise ConflictError("assistant request key is already in use", field_name="request_key")
         _authorize_result(session, access, event, _event_intent(event))
         return _view(event)
-    if any(item.status == "waiting" for item in latest_events(session, access, thread_id)):
-        raise ConflictError("answer the current essential clarification first")
-    request_id = reserved_request_id or uuid.uuid4()
-    session.add(
-        AssistantRequest(
-            company_id=access.company_id,
-            thread_id=thread_id,
-            id=request_id,
-            request_key=request_key,
-            request_digest=token,
-        )
-    )
-    session.flush()
     return _advance(session, access, thread_id, request_id, 1, intent, channel, message)
 
 

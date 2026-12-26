@@ -77,7 +77,7 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
               label={direction === 'receipt' ? 'مطالبات باز' : 'بدهی‌های باز'}
               path={`/api/companies/${id}/exports/settlements/${direction}/open-items`} />)}
           </TableExchange>}
-          <Table assistantRows stickyFirstColumn caption={title} searchScope="all" actions={actions}
+          <Table stickyFirstColumn caption={title} searchScope="all" actions={actions}
             statistics={{ metrics: [
               { label: 'تعداد مانده‌های باز', kind: 'count', icon: ListBulletsIcon },
               directions.includes('receipt')

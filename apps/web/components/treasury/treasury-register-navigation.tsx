@@ -1,18 +1,19 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useContext } from 'react';
+import { startTransition, useContext, useOptimistic } from 'react';
 import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { ViewTabs } from '@/components/ui/selection';
 import { useCompany } from '@/components/workspace/company-access-provider';
-import { PreviousRegister } from '@/components/workspace/workspace-main';
+import { RegisterIndicator } from '@/components/workspace/workspace-main';
 import { treasuryGroups, type TreasuryPath } from '@/lib/treasury-navigation';
 
 export function TreasuryRegisterNavigation({ current }: { current: string }) {
   const { company, can } = useCompany();
   const router = useRouter();
   const params = useSearchParams();
-  const previous = useContext(PreviousRegister);
+  const indicator = useContext(RegisterIndicator);
+  const [target, setTarget] = useOptimistic(current);
   const group = treasuryGroups(can).find(group => group.registers.some(register => register.path === current));
   const active = group?.registers.find(register => register.path === current);
   if (!group || !active || group.registers.length < 2) return null;
@@ -25,10 +26,14 @@ export function TreasuryRegisterNavigation({ current }: { current: string }) {
     if (date && (path === 'liquidity' || path === 'liquidity/forecast')) {
       query.set('as_of', date);
     }
-    router.push(`/companies/${company.company_id}/treasury/${path}${query.size ? `?${query}` : ''}`);
+    startTransition(() => {
+      setTarget(path);
+      router.push(`/companies/${company.company_id}/treasury/${path}${query.size ? `?${query}` : ''}`);
+    });
   }
 
   return <div data-treasury-registers className="flex w-full min-w-0 flex-col gap-3">
-    <ViewTabs label={group.label} options={options} value={active.path} onChange={navigate} initialIndicator={previous} />
+    <ViewTabs label={group.label} options={options} value={active.path} onChange={navigate}
+      indicatorValue={target} routeIndicator={indicator} />
   </div>;
 }

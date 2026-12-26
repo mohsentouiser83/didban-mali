@@ -20,13 +20,12 @@ type Props = {
   initialOrder?: string;
   initialBranch?: string | null;
   initialCurrency?: string | null;
-  workspace?: { branch?: string; order?: string };
   initialCheck?: TreasuryCheck;
   onCreated?: (item: Settlement) => void;
   submitDraft?: (body: SettlementDraft) => Promise<void>;
 };
 
-export function useSettlementDraft({ direction, initialParty, initialOrder, initialBranch, initialCurrency, initialCheck, onCreated, submitDraft, workspace }: Props) {
+export function useSettlementDraft({ direction, initialParty, initialOrder, initialBranch, initialCurrency, initialCheck, onCreated, submitDraft }: Props) {
   const { company: { company_id: id }, can, access } = useCompany();
   const [date, setDate] = useState(() => {
     const today = journalDateInput();
@@ -34,8 +33,8 @@ export function useSettlementDraft({ direction, initialParty, initialOrder, init
       ? journalDateInput(initialCheck.instrument_date) : today;
   });
   const [party, setParty] = useState(initialCheck?.counterparty_id ?? initialParty ?? '');
-  const [selectedBranch, setBranch] = useState<string | undefined>(initialCheck ? initialCheck.branch_id ?? '' : initialBranch !== undefined ? initialBranch ?? '' : workspace?.branch);
-  const [orderId, setOrderId] = useState(workspace?.order ?? initialOrder ?? '');
+  const [selectedBranch, setBranch] = useState<string | undefined>(initialCheck ? initialCheck.branch_id ?? '' : initialBranch === null ? '' : initialBranch);
+  const [orderId, setOrderId] = useState(initialOrder ?? '');
   const [instrument, setInstrument] = useState(initialCheck?.id ?? '');
   const [amount, setAmount] = useState(initialCheck?.amount_irr ?? '');
   const [fee, setFee] = useState('');
@@ -43,7 +42,7 @@ export function useSettlementDraft({ direction, initialParty, initialOrder, init
   const [currency, setCurrency] = useState(initialCurrency ?? '');
   const [rate, setRate] = useState<FxRate | null>(null);
   const [original, setOriginal] = useState('');
-  const prefix = `${workspace ? "assistant-" : ""}settlement-create-${direction}`;
+  const prefix = `settlement-create-${direction}`;
   const form = useFormSubmit(prefix, {
     instrument_kind: 'instrument_id', purchase_order_id: 'order', sales_order_id: 'order', settlement_rate_irr: 'settlement_rate_version',
     settlement_rate_source: 'settlement_rate_version', settlement_rate_effective_date: 'settlement_rate_version',

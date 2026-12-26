@@ -133,6 +133,7 @@ export function SearchInput({ label, className, ref, ...props }: InputHTMLAttrib
 }
 
 type TextAreaFieldProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id'> & {
+  visuallyHiddenLabel?: boolean;
   id: string;
   label: string;
   icon?: ReactNode;
@@ -141,14 +142,13 @@ type TextAreaFieldProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id'
   ref?: Ref<HTMLTextAreaElement>;
 };
 
-export function TextAreaField({ id, label, icon, error, hint, required, className, ref, rows = 3, ...props }: TextAreaFieldProps) {
+export function TextAreaField({ id, label, icon, error, hint, required, className, ref, rows = 3, visuallyHiddenLabel, ...props }: TextAreaFieldProps) {
   const ids = fieldIds(id);
   const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
   return (
     <div className="flex flex-col gap-2">
-      <ControlLabel htmlFor={id} icon={icon} required={required}>
-        {label}
-      </ControlLabel>
+      {visuallyHiddenLabel ? <label className="sr-only" htmlFor={id}>{label}</label> :
+        <ControlLabel htmlFor={id} icon={icon} required={required}>{label}</ControlLabel>}
       <textarea
         ref={ref}
         id={id}

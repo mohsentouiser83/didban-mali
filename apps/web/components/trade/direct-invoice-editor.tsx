@@ -14,8 +14,6 @@ import { ReferenceField } from './reference-field';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
-import type { Work } from '@/hooks/use-live-form';
-import { useInvoiceCommands } from '@/hooks/use-invoice-commands';
 import { useInvoiceDraft } from '@/hooks/use-invoice-draft';
 import { orderLineLimit } from '@/hooks/use-trade-orders';
 import { errorMessage } from '@/lib/api/messages';
@@ -28,11 +26,10 @@ import { InvoiceCostFields } from './invoice-cost-fields';
 import { PriceRulePicker } from './price-rule-picker';
 import { PurchaseVatPreview } from './purchase-vat-preview';
 
-export function DirectInvoiceEditor({ kind, onBusy, layout, workspace }: {
+export function DirectInvoiceEditor({ kind, onBusy, layout }: {
   kind: InvoiceType;
   onBusy: (busy: boolean) => void;
   layout: InvoiceLayout;
-  workspace?: { copy?: Work['copy']; onSaved: (path: string, version: number) => void; onCancel: () => void };
 }) {
   const { can } = useCompany();
   const [linkedBusy, setLinkedBusy] = useState(false);
@@ -42,9 +39,8 @@ export function DirectInvoiceEditor({ kind, onBusy, layout, workspace }: {
   }, [onBusy]);
   const [mode, setMode] = useState<'new' | 'existing'>('new');
   const [visitedSource, setVisitedSource] = useState(false);
-  const draft = useInvoiceDraft(kind, onBusy, workspace);
-  const copy = useInvoiceCommands(draft, kind === 'sale', Boolean(workspace), workspace?.copy);
-  const fromMovement = !workspace && kind !== 'quote' && can('inventory', 'view') && can('warehouses', 'view')
+  const draft = useInvoiceDraft(kind, onBusy);
+  const fromMovement = kind !== 'quote' && can('inventory', 'view') && can('warehouses', 'view')
     && can('counterparties', 'view') && can(kind === 'sale' ? 'sales' : 'purchasing', 'view');
   const linked = fromMovement && mode === 'existing';
   useLayoutEffect(() => {
@@ -63,8 +59,7 @@ export function DirectInvoiceEditor({ kind, onBusy, layout, workspace }: {
   </div>;
   return <>
     <div hidden={linked}>
-      <InvoiceForm kind={kind} draft={draft} layout={{ ...layout, tabs: linked ? null : tabs, onCancel: workspace?.onCancel }} />
-      {copy}
+      <InvoiceForm kind={kind} draft={draft} layout={{ ...layout, tabs: linked ? null : tabs }} />
     </div>
     {fromMovement && visitedSource && <div hidden={!linked}>
       <LinkedInvoice kind={kind} layout={{ ...layout, tabs: linked ? tabs : null }} initialParty={draft.party}

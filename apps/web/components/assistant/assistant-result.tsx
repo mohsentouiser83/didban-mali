@@ -2,7 +2,8 @@
 
 import { useResource } from '@/hooks/use-resource';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { SkeletonRows, ErrorState } from '@/components/ui/states';
+import { ErrorState } from '@/components/ui/states';
+import { ChatActivity } from './chat-activity';
 import { apiRequest } from '@/lib/api/client';
 import type { AssistantResult, Explanation, PendingWork } from '@/lib/api/assistant';
 import type { StandardReport } from '@/lib/api/standard-reports';
@@ -29,21 +30,30 @@ export function AssistantResultView({ companyId, result, operation }: { companyI
   const details = ['open_report', 'explain_finances', 'pending_work'].includes(operation);
   const resource = useResource(details ? result.path : null, (signal) => apiRequest<StandardReport | Explanation | PendingWork[]>(result.path, { signal }));
   const link = recordLink(companyId, result.path);
-  return <div className="space-y-2 text-sm">
-    <p className="font-medium">{result.title}</p>
+  if (resource.loading && !resource.data) return <ChatActivity label="در حال دریافت نتیجه…" />;
+  return <div className="space-y-2 text-sm leading-7 motion-safe:animate-content-reveal">
+    <p className="text-base font-semibold">{result.title}</p>
     {result.version !== null && <p className="text-xs text-muted">نسخهٔ {result.version.toLocaleString('fa-IR')}</p>}
     {link && <ButtonLink variant="soft" href={link}>باز کردن رکورد و بررسی</ButtonLink>}
-    {resource.loading && !resource.data ? <SkeletonRows rows={2} /> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button variant="secondary" onClick={resource.reload}>تلاش مجدد</Button>} /> : null}
+    {resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button variant="secondary" onClick={resource.reload}>تلاش مجدد</Button>} /> : null}
     {resource.data && !Array.isArray(resource.data) && 'sections' in resource.data && <>
       {resource.data.coverage.map((row) => <p key={row.code} className="text-warning">{row.description}</p>)}
       <ReportTable report={resource.data} />
       <p className="text-xs text-muted">بازهٔ {formatDate(resource.data.basis.start_date)} تا {formatDate(resource.data.basis.end_date)}</p>
     </>}
     {resource.data && !Array.isArray(resource.data) && 'facts' in resource.data && <>
-      <p>{resource.data.text}</p>
+      <p className="text-base leading-8">{resource.data.text}</p>
       {resource.data.coverage_limits.map((limit) => <p key={limit} className="text-warning">{reviewLabel(limit)}</p>)}
       <dl className="space-y-1">{resource.data.facts.map((fact, index) => <div key={`${fact.key}:${index}`} className="flex flex-wrap justify-between gap-2 border-b border-border py-2"><dt>{fact.label}</dt><dd className="space-y-1">{fact.amount_irr === null ? fact.reason ? reviewLabel(fact.reason) : 'نامشخص' : workAmount(fact.amount_irr)}<div><EvidenceLink companyId={companyId} path={fact.source_path} sourceId={fact.source_id}/></div></dd></div>)}</dl>
     </>}
-    {Array.isArray(resource.data) && (resource.data.length ? <ul className="space-y-2">{resource.data.map((item) => <li key={item.id} className="rounded-control border border-border p-2"><p>{item.reason || 'در انتظار بررسی'}</p><p className="text-xs text-muted">{formatDate(item.due_on)} · {item.amount_irr === null ? 'مبلغ نامشخص' : workAmount(item.amount_irr)}</p><ButtonLink variant="ghost" href={`/companies/${companyId}/finance-work?case=${item.id}`}>بررسی کار</ButtonLink></li>)}</ul> : <p className="text-muted">کاری در انتظار اقدام شما نیست.</p>)}
+    {Array.isArray(resource.data) && (resource.data.length ? <ul className="divide-y divide-border">
+      {resource.data.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3 last:pb-0">
+        <div className="min-w-0 flex-1 basis-44">
+          <p>{item.reason || 'در انتظار بررسی'}</p>
+          <p className="text-xs text-muted">{formatDate(item.due_on)} · {item.amount_irr === null ? 'مبلغ نامشخص' : workAmount(item.amount_irr)}</p>
+        </div>
+        <ButtonLink variant="soft" className="ms-auto px-3" href={`/companies/${companyId}/finance-work?case=${item.id}`}>بررسی کار</ButtonLink>
+      </li>)}
+    </ul> : <p className="text-muted">کاری در انتظار اقدام شما نیست.</p>)}
   </div>;
 }

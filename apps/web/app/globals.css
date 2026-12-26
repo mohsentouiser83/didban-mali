@@ -70,6 +70,13 @@
   --animate-metric-reveal: metric-reveal var(--duration-content) var(--ease-reveal) backwards;
   --animate-results-reveal: results-reveal var(--duration-control) var(--ease-reveal) backwards;
   --animate-loading: loading 1.4s ease-in-out infinite;
+  --animate-chat-wave: chat-wave 1.1s ease-in-out infinite;
+
+  /* The staggered bars need a continuous scale cycle with a resting interval. */
+  @keyframes chat-wave {
+    0%, 60%, 100% { scale: 1 0.4; }
+    30% { scale: 1 1; }
+  }
 
   @keyframes loading {
     50% { opacity: 0.65; }

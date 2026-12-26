@@ -37,8 +37,8 @@ export function InvoiceRegisterView({ kind, returns = false, services = false }:
       : services ? 'فاکتورهای خرید خدمات' : kind === 'purchase' ? 'فاکتورهای خرید کالا و دارایی' : 'فاکتورهای فروش'}
       actions={!returns && canCreate && <ButtonLink href={href} variant="primary">فاکتور جدید</ButtonLink>} />
     <Panel className="space-y-4" aria-busy={resource.loading}>
-      <Table assistantRows stickyFirstColumn caption={title}
-        statistics={{ page: true, loading: resource.loading, error: resource.error, metrics: [
+      <Table stickyFirstColumn caption={title}
+        statistics={{ loading: resource.loading, error: resource.error, metrics: [
           { label: returns ? 'تعداد برگشتی‌ها' : 'تعداد فاکتورها', kind: 'count', icon: ReceiptIcon },
           { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },
           { label: 'ثبت قطعی', kind: 'count', icon: SealCheckIcon, group: 'posted' },

@@ -3,14 +3,16 @@
 import { usePathname } from 'next/navigation';
 import { createContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { revealSurface } from '@/components/ui/reveal';
+import type { IndicatorPosition, RouteIndicator } from '@/components/ui/selection';
 import { areTreasuryTabRoutes } from '@/lib/treasury-navigation';
 
-export const PreviousRegister = createContext<string | undefined>(undefined);
+export const RegisterIndicator = createContext<RouteIndicator | null>(null);
 
 export function WorkspaceMain({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [previousPath, setPreviousPath] = useState(pathname);
   const mainRef = useRef<HTMLElement>(null);
+  const position = useRef<IndicatorPosition | null>(null);
   const previousRegister = areTreasuryTabRoutes(previousPath, pathname)
     ? previousPath.split('/treasury/')[1]
     : undefined;
@@ -34,7 +36,7 @@ export function WorkspaceMain({ children }: { children: ReactNode }) {
 
   return (
     <main ref={mainRef} className="motion-workspace motion-safe:animate-page-reveal flex min-h-[calc(100dvh-6.5rem)] min-w-0 flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5 md:min-h-[calc(100dvh-4rem)] 2xl:px-8">
-      <PreviousRegister.Provider value={previousRegister}>{children}</PreviousRegister.Provider>
+      <RegisterIndicator.Provider value={{ previous: previousRegister, position }}>{children}</RegisterIndicator.Provider>
     </main>
   );
 }

@@ -45,7 +45,7 @@ export function CommitmentsView(){
     <TreasuryRegisterNavigation current="commitments" />
     <Panel className="grid gap-4">
       <Table stickyFirstColumn caption="تسهیلات و ضمانت‌نامه‌ها"
-        statistics={{ page: true, loading: result.loading, error: result.error, metrics: [
+        statistics={{ loading: result.loading, error: result.error, metrics: [
           { label: 'تعداد تعهدات', kind: 'count', icon: HandshakeIcon },
           { label: 'تعهدات فعال', kind: 'count', icon: ShieldCheckIcon, group: 'active' },
           { label: 'در انتظار فعال‌سازی', kind: 'count', icon: ClockIcon, group: 'registered' },

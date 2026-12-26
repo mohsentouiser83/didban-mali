@@ -1,8 +1,6 @@
 import { ShieldCheckIcon } from '@solar-icons/react/bold-duotone/shield-check';
 import type { ReactNode } from 'react';
 
-import { IconCredits } from '@/components/ui/icon-credits';
-
 // Narrow, centered surface for setup and sign-in; fits mobile widths.
 export function AuthShell({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
@@ -17,7 +15,6 @@ export function AuthShell({ title, description, children }: { title: string; des
           <p className="mt-1 mb-6 text-sm text-muted">{description}</p>
           {children}
         </section>
-        <IconCredits />
       </div>
     </main>
   );

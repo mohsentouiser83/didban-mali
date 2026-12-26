@@ -48,6 +48,12 @@ export const assistantApi = {
   threads: (id: string, signal?: AbortSignal) => apiRequest<string[]>(`${root(id)}/threads`, { signal }),
   start: (id: string) => apiRequest<{ id: string }>(`${root(id)}/threads`, { method: 'POST' }),
   history: (id: string, threadId: string, signal?: AbortSignal) => apiRequest<AssistantRequest[]>(thread(id, threadId), { signal }),
+  attach: (id: string, threadId: string, file: File, key: string) =>
+    apiRequest<AssistantRequest>(`${thread(id, threadId)}/attachments`, {
+      method: 'POST',
+      body: file.slice(0, file.size, 'application/octet-stream'),
+      headers: { 'Idempotency-Key': key, 'X-Didban-Source-Name': encodeURIComponent(file.name) },
+    }),
   text: (id: string, threadId: string, body: { request_key: string; text: string }) =>
     apiRequest<AssistantRequest>(`${thread(id, threadId)}/text`, { method: 'POST', body }),
   answer: (id: string, threadId: string, request: AssistantRequest, answer: Record<string, unknown>) =>

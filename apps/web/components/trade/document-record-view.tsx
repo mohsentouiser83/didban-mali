@@ -10,7 +10,6 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
-import { useLiveForm } from '@/hooks/use-live-form';
 import { useTradeDocument, useTradeDocumentAccess } from '@/hooks/use-trade-documents';
 import { useTradeOrder } from '@/hooks/use-trade-orders';
 import { errorMessage } from '@/lib/api/messages';
@@ -51,13 +50,6 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
   const invoice = documentType === 'invoice';
   const Icon = invoice ? ReceiptIcon : ArchiveBoxIcon;
 
-  useLiveForm(invoice && !!document && !!order && !error, resource.loading || orderResource.loading, command => {
-    if (!order || !document || !/^(?:ثبت )?(?:دریافت|پرداخت)(?: این فاکتور| مرتبط| برای این فاکتور)$/.test(command)) return;
-    if (document.status !== 'posted') return { text: 'ابتدا وضعیت ثبت فاکتور را بررسی کنید.' };
-    const direction = kind === 'sale' ? 'receipt' : 'payment';
-    if (command.includes('دریافت') !== (direction === 'receipt')) return { text: 'نوع تسویه را با فاکتور تطبیق دهید.' };
-    return { text: '', open: { kind: direction, party: order.counterparty_id, order: order.id, branch: order.branch_id ?? '' } };
-  });
   const assetOnly = kind === 'purchase' && invoice && document?.lines.every(line => line.asset_category_id);
   if (kind==='purchase'&&invoice&&document&&document.warehouse_id===null&&!assetOnly) return <ServiceInvoiceDetail orderId={orderId} invoiceId={documentId}/>;
 

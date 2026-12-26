@@ -41,14 +41,12 @@ export function useInvoiceSubmit(prefix: string, onBusy: (busy: boolean) => void
   return form;
 }
 
-export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => void, workspace?: {
-  onSaved: (path: string, version: number) => void;
-}) {
+export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => void) {
   const { company: { company_id: id, profile }, can } = useCompany();
   const router = useRouter();
   const toast = useToast();
   const quote = kind === 'quote';
-  const prefix = (workspace ? 'assistant-' : '') + 'invoice-' + kind;
+  const prefix = 'invoice-' + kind;
   const form = useInvoiceSubmit(prefix, onBusy);
   const options = useTradeOrderOptions();
   const canBuyAssets = kind === 'purchase' && profile === 'commercial'
@@ -165,8 +163,7 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
     const saved = await form.submit(() => createDirectInvoice(id, kind, body, requestKey(body)));
     if (saved) {
       const path = `${tradeOrderPath(id, kind)}/${saved.order_id}/documents/invoice/${saved.invoice.id}`;
-      if (workspace) workspace.onSaved(path, saved.invoice.version);
-      else router.push(path);
+      router.push(path);
     }
   }
 
@@ -174,13 +171,6 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
     ...form, options, warehouses, eligible, prefix, date, validUntil, party, branch, warehouse,
     categories, canBuyAssets, needsWarehouse, hasAssets,
     currency, rate, lines, update, costs, setCosts, subtotal, save,
-    copyInvoice(source: { party: string; branch: string; warehouse: string; lines: Pick<Line, 'itemId' | 'price' | 'quantity'>[] }) {
-      form.clearErrors();
-      setParty(source.party);
-      setBranch(source.branch);
-      setWarehouse(source.warehouse);
-      setLines(source.lines.map(line => ({ ...newLine(), ...line })));
-    },
     setValidUntil(value: string) { form.clearFieldErrors(['valid_until']); setValidUntil(value); },
     setRate(value: FxRate | null) { form.clearFieldErrors(['rate_version']); setRate(value); },
     changeDate(value: string) { form.clearFieldErrors(['document_date', 'rate_version']); setDate(value); setRate(null); clearPrices(); },

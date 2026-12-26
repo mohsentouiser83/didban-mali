@@ -26,7 +26,15 @@ export function SelectField({ id, label, icon, error, hint, required, ...props }
   );
 }
 
-export function ViewTabs<T extends string>({ label, value, options, onChange, disabled, className, panelIdPrefix, initialIndicator }: {
+export type IndicatorPosition = { width: string; translate: string };
+export type RouteIndicator = {
+  previous?: string;
+  position: React.RefObject<IndicatorPosition | null>;
+};
+
+export function ViewTabs<T extends string>({
+  label, value, options, onChange, disabled, className, panelIdPrefix, indicatorValue = value, routeIndicator,
+}: {
   label: string;
   value: T;
   options: readonly { value: T; label: string }[];
@@ -34,41 +42,60 @@ export function ViewTabs<T extends string>({ label, value, options, onChange, di
   disabled?: boolean;
   className?: string;
   panelIdPrefix?: string;
-  initialIndicator?: string;
+  indicatorValue?: string;
+  routeIndicator?: RouteIndicator | null;
 }) {
   const tablist = useRef<HTMLDivElement>(null);
   const indicator = useRef<HTMLSpanElement>(null);
+  const { previous, position } = routeIndicator ?? {};
+
+  useLayoutEffect(() => {
+    const line = indicator.current;
+    if (!line || !position) return;
+    return () => {
+      // A route can replace the strip halfway through a transition.
+      const { width, translate } = getComputedStyle(line);
+      position.current = translate && translate !== 'none' ? { width, translate } : null;
+    };
+  }, [position]);
 
   const tabLayout = JSON.stringify(options.map(option => [option.value, option.label]));
   useLayoutEffect(() => {
     const list = tablist.current;
     const line = indicator.current;
     if (!list || !line) return;
-    const tabs = list.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    const selected = list.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const selected = tabs.find(tab => tab.dataset.value === indicatorValue);
     line.hidden = !selected;
     if (!selected) return;
 
     // Measure in the tab strip's own coordinates, including wrapped RTL rows.
-    const place = (tab: HTMLButtonElement) => {
-      line.style.width = `${tab.offsetWidth}px`;
-      line.style.translate = `${tab.offsetLeft}px ${tab.offsetTop + tab.offsetHeight - 2}px`;
+    const measure = (tab: HTMLButtonElement) => ({
+      width: `${tab.offsetWidth}px`,
+      translate: `${tab.offsetLeft}px ${tab.offsetTop + tab.offsetHeight - 2}px`,
+    });
+    const place = (target: IndicatorPosition, animate: boolean) => {
+      // The observer also fires on subscription. Keep an in-flight transition intact.
+      if (line.style.width === target.width && line.style.translate === target.translate) return;
+      if (!animate) line.style.transition = 'none';
+      line.style.width = target.width;
+      line.style.translate = target.translate;
+      if (!animate) {
+        void getComputedStyle(line).translate;
+        line.style.removeProperty('transition');
+      }
     };
-    const position = () => place(selected);
     if (!line.style.width) {
-      // Start at the actual tab, including when a route replaces the strip.
-      const previous = Array.from(tabs).find(tab => tab.dataset.value === initialIndicator);
-      line.style.transition = 'none';
-      place(previous ?? selected);
-      void getComputedStyle(line).translate;
-      line.style.removeProperty('transition');
+      const from = tabs.find(tab => tab.dataset.value === previous);
+      const start = from ? position?.current ?? measure(from) : measure(selected);
+      place(start, false);
     }
-    position();
-    const observer = new ResizeObserver(position);
+    place(measure(selected), true);
+    const observer = new ResizeObserver(() => place(measure(selected), false));
     observer.observe(list);
     tabs.forEach(tab => observer.observe(tab));
     return () => observer.disconnect();
-  }, [value, tabLayout, initialIndicator]);
+  }, [indicatorValue, tabLayout, previous, position]);
 
   return <div ref={tablist} role="tablist" aria-label={label}
     className={cn('relative flex w-full min-w-0 max-w-full flex-wrap gap-x-2 border-b border-border', className)}>

@@ -20,7 +20,6 @@ import { DocumentEntryFields, DocumentEntryLayout, DocumentEntryLines, DocumentE
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField, ViewTabs } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
-import { useSettlementCommands } from '@/hooks/use-settlement-commands';
 import { useSettlementDraft } from '@/hooks/use-settlement-draft';
 import type { TreasuryCheck } from '@/lib/api/credit-instruments';
 import { errorMessage } from '@/lib/api/messages';
@@ -36,7 +35,6 @@ type Props = {
   initialOrder?: string;
   initialBranch?: string | null;
   initialCurrency?: string | null;
-  workspace?: { branch?: string; order?: string };
   initialCheck?: TreasuryCheck;
   onClose: () => void;
   onCreated?: (item: Settlement) => void;
@@ -84,13 +82,12 @@ export function CreateSettlement(props: Props) {
   </>;
 }
 
-function SettlementForm({ direction, initialCheck, initialParty, initialOrder, initialBranch, initialCurrency, workspace, onClose, submitDraft, onCreated, embedded, tabs, tabsId, onBusy }: Props & {
+function SettlementForm({ direction, initialCheck, initialParty, initialOrder, initialBranch, initialCurrency, onClose, submitDraft, onCreated, embedded, tabs, tabsId, onBusy }: Props & {
   tabs: ReactNode;
   tabsId?: string;
   onBusy: (value: boolean) => void;
 }) {
-  const draft = useSettlementDraft({ direction, initialCheck, initialParty, initialOrder, initialBranch, initialCurrency, onCreated, submitDraft, workspace });
-  useSettlementCommands(draft, Boolean(workspace));
+  const draft = useSettlementDraft({ direction, initialCheck, initialParty, initialOrder, initialBranch, initialCurrency, onCreated, submitDraft });
   const { fieldErrors, kind, currency, instrumentOptions } = draft;
   const busy = draft.busy;
   const receipt = direction === 'receipt';

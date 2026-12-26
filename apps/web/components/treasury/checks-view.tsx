@@ -68,7 +68,7 @@ export function ChecksView() {
             query={new URLSearchParams([...query].filter(([key]) => key !== 'limit' && key !== 'offset'))} />
         </TableExchange>}
         <Table stickyFirstColumn caption="چک‌ها"
-          statistics={{ page: true, loading: result.loading, error: result.error, metrics: [
+          statistics={{ loading: result.loading, error: result.error, metrics: [
             { label: 'تعداد چک‌ها', kind: 'count', icon: MoneyIcon },
             { label: 'برگشتی', kind: 'count', icon: ArrowCounterClockwiseIcon, group: 'returned' },
             { label: 'مبلغ اسمی دریافتی', kind: 'sum', icon: ArrowDownLeftIcon, group: 'receipt' },

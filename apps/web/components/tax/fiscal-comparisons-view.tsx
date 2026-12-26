@@ -64,7 +64,7 @@ function FiscalComparisons(){
     </div>}</Panel>
     {permitted&&<TabContent value={direction}><SectionTabs label="نتایج تطبیق مالیاتی" sections={[
       {value:"observations",label:"مشاهدات و مقایسه",content:<TableToolbarScope><Panel className="grid gap-3"><PanelTitle>مشاهدات و نتایج مقایسه</PanelTitle><TableExchange>{permitted&&can('tax', 'create')&&<WorkbookImportButton kind="fiscal-invoice-observations" title="ورود گزارش صورت‌حساب‌های مالیاتی" label="ورود گزارش اکسل" onConfirmed={()=>{comparisons.reload();invoices.reload();}} renderResult={item=>item.effects.map(effect=><ButtonLink key={effect.id} href={`${base}/${effect.id}`}>مشاهده نتیجه مقایسه</ButtonLink>)}/>}</TableExchange><Table stickyFirstColumn caption="صورت‌حساب‌های مالیاتی مشاهده‌شده"
-        statistics={{ page: true, loading: comparisons.loading, error: comparisons.error, metrics: [
+        statistics={{ loading: comparisons.loading, error: comparisons.error, metrics: [
           { label: 'تعداد مشاهدات', kind: 'count', icon: FileTextIcon },
           { label: 'مطابق اقلام قابل مقایسه', kind: 'count', icon: CheckCircleIcon, group: 'matched_available_fields' },
           { label: 'دارای اختلاف', kind: 'count', icon: WarningCircleIcon, group: 'differences' },
@@ -76,7 +76,7 @@ function FiscalComparisons(){
         <THead><tr><TH>شماره مالیاتی</TH><TH>موضوع و تاریخ</TH><TH>ناخالص مشاهده‌شده</TH><TH>وضعیت مشاهده</TH><TH type="options">نتیجه مقایسه</TH></tr></THead><tbody>{(comparisons.data??[]).map(row=><TR key={row.id} statistics={{ groups: [row.snapshot.comparison_status] }} detail={`${base}/${row.id}`}><TD><TableDataLink href={`${base}/${row.id}`}><bdi>{row.fiscal_id}</bdi></TableDataLink><p className="text-xs text-muted">نسخه {toPersianDigits(String(row.version))}</p></TD><TD>{subjectLabels[row.subject]}<p className="text-xs text-muted">{formatDate(row.observed.document_date)}</p></TD><TD>{money(row.observed.gross_irr)}</TD><TD><Badge>{observationLabels[row.observed.observed_status]}</Badge></TD><TD value={comparisonLabels[row.snapshot.comparison_status]}>{fiscalBadge(row.snapshot.comparison_status)}</TD></TR>)}</tbody></Table>{(page>0||comparisons.data?.length===50)&&<Pagination page={page} setPage={setPage} more={comparisons.data?.length===50}/>}</Panel></TableToolbarScope>},
       {value:"unmatched",label:"فاکتورهای فاقد تطبیق",content:<Panel className="grid gap-3"><PanelTitle>فاکتور‌های داخلی بدون مشاهده مالیاتی مرتبط</PanelTitle>
         <Table stickyFirstColumn caption="فاکتور‌های داخلی فاقد تطبیق"
-        statistics={{ page: true, loading: invoices.loading, error: invoices.error, metrics: [
+        statistics={{ loading: invoices.loading, error: invoices.error, metrics: [
           { label: 'فاکتورهای فاقد تطبیق', kind: 'count', icon: ReceiptIcon },
           { label: 'شعب دارای مغایرت', kind: 'distinct', icon: BuildingsIcon, by: 'branch', group: 'assigned' },
           { label: 'فاکتورهای بدون شعبه', kind: 'count', icon: MapPinIcon, group: 'unassigned' },

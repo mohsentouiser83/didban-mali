@@ -53,7 +53,7 @@ export function InventoryDocumentsView({direction}: {direction: InventoryDirecti
       actions={<Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button>}/>
     <Panel className="space-y-4">
       <Table stickyFirstColumn
-        statistics={{ page: true, loading, error, metrics: [
+        statistics={{ loading, error, metrics: [
           { label: 'تعداد ردیف‌ها', kind: 'count', icon: ListBulletsIcon },
           { label: 'کالاهای متمایز', kind: 'distinct', icon: PackageIcon, by: 'item' },
           { label: 'انبارهای متمایز', kind: 'distinct', icon: WarehouseIcon, by: 'warehouse' },

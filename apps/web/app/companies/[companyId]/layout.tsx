@@ -1,4 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
+import { cookies } from 'next/headers';
+import { startPageCookieName } from '@/lib/last-company';
 import type { ReactNode } from 'react';
 
 import { AssistantChat } from '@/components/assistant/assistant-chat';
@@ -33,11 +35,13 @@ export default async function CompanyLayout({
   if (state.kind === 'api_unreachable') redirect('/');
   const company = state.me.companies.find((item) => item.company_id === companyId);
   if (!company) notFound();
+  const startPage = (await cookies()).get(startPageCookieName(state.me.user.user_id, companyId))?.value;
 
   return (
     <CompanyAccessProvider key={state.me.user.user_id + company.company_id} initialAccess={workspace?.access} company={company} userId={state.me.user.user_id}>
       <CompanyPeriodProvider initialPeriods={workspace?.periods ?? undefined}>
-        <AssistantChat navigation={<WorkspaceNavigation />} header={<AppHeader
+        <AssistantChat userName={state.me.user.display_name || state.me.user.email}
+          startOnDashboard={startPage === 'dashboard'} navigation={<WorkspaceNavigation />} header={<AppHeader
           user={state.me.user}
           activeCompany={company}
           navigation={<WorkspaceNavigation mobile />}

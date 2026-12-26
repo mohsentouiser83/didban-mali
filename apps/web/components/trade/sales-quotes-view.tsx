@@ -40,7 +40,7 @@ export function SalesQuotesView() {
       actions={can('sales_quotes','create') && <ButtonLink variant="primary" href={`/companies/${id}/trade/new?type=quote`}>پیش‌فاکتور جدید</ButtonLink>}/>
     <Panel className="flex flex-col gap-3">
       {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="پیش‌فاکتورهای فروش"
-        statistics={{ page: true, metrics: [
+        statistics={{ metrics: [
           { label: 'تعداد پیش‌فاکتورها', kind: 'count', icon: FilesIcon },
           { label: 'تبدیل به سفارش', kind: 'count', icon: ShoppingCartIcon, group: 'converted' },
           { label: 'بدون سفارش', kind: 'count', icon: HourglassIcon, group: 'quote' },
