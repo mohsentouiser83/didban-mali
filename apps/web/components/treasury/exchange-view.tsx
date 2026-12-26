@@ -12,7 +12,7 @@ import { SectionTabs, TabContent } from '@/components/ui/section-tabs';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { AmountField } from '@/components/ui/amount-field';
-import { DialogPresence, Dialog } from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField, TextAreaField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { TreasuryRegisterNavigation } from './treasury-register-navigation';
@@ -35,7 +35,7 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, parseOrderDecimal } from '@/lib/trade-orders';
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
 import { TreasuryRecord, TreasurySummary } from './treasury-summary';
-import { DocumentEntryLayout } from '@/components/ui/document-entry';
+import { TreasuryEntry } from './treasury-entry';
 import type { Journal } from '@/lib/api/journals';
 
 function revaluationRow(row: { currency_code: string; before_irr: string; after_irr: string }) {
@@ -53,9 +53,9 @@ const instrumentViewModules=['treasury','journals','bank_accounts','cashboxes'];
 
 export function ExchangeView(){
   const {company:{company_id:id},can}=useCompany();
-  const canViewRates = can('company_settings', 'view');
+  const canViewRates = can('exchange_rates', 'view') && can('currencies', 'view');
   const [section, setSection] = useState(canViewRates ? 'rates' : 'revaluation');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<FxRate | true>();
   const currencies = useResource(canViewRates ? `currencies:${id}` : null, signal => masterApi.currencies(id, signal));
   const rates = useResource(canViewRates ? `fx-rates:${id}` : null, signal => fxRatesApi.listAll(id, signal));
   const rateOptions = (currencies.data ?? []).filter(row => row.code !== 'IRR');
@@ -76,20 +76,23 @@ export function ExchangeView(){
     { label: 'کاهش ارزش', kind: 'count', icon: TrendDownIcon, group: 'decrease' },
   ] };
   const hasChanges=kind==='invoices'?(preview.data?.lines?.length??0)>0:positions.some(row=>row.before_irr!==row.after_irr);
-  const canPrepare=can('treasury','create')&&can('journals','create')&&hasChanges&&!preview.data?.limitations.length;
+  const canPrepare=can(kind === 'invoices' ? 'invoice_revaluation' : 'instrument_revaluation','create')&&can('journals','create')&&hasChanges&&!preview.data?.limitations.length;
   async function prepare(){
     if(!preview.data||!canPrepare)return;
     const result=await submit(()=>revaluationApi.prepare(id,kind,{as_of:preview.data!.as_of,branch_id:preview.data!.branch_id,digest:preview.data!.digest}));
     if(result){setDraft(result.journal);toast.success('پیش‌نویس تسعیر آماده شد.');}
   }
   function change(){setDraft(null);clearErrors();}
+  if (creating && canViewRates && can('exchange_rates', 'edit')) return <RateEntry
+    currencies={rateOptions} previous={creating === true ? undefined : creating}
+    onClose={() => setCreating(undefined)} onSaved={() => { setCreating(undefined); rates.reload(); }} />;
   return <>
     <PageHeader title="ارز و تسعیر مانده‌ها" icon={<CurrencyCircleDollarIcon size={24}/>}
-      actions={section === 'rates' && canViewRates && can('company_settings', 'edit') && rateOptions.length > 0
+      actions={section === 'rates' && canViewRates && can('exchange_rates', 'edit') && rateOptions.length > 0
         ? <Button onClick={() => setCreating(true)}>ثبت نرخ</Button> : undefined}/>
     <TreasuryRegisterNavigation current="exchange" />
     <SectionTabs label="عملیات ارز" value={section} onChange={setSection} sections={[
-      { value: "rates", label: "نرخ ارز", content: canViewRates && <RatesPanel rates={rates} currencies={currencies}/> },
+      { value: "rates", label: "نرخ ارز", content: canViewRates && <RatesPanel rates={rates} currencies={currencies} onRevise={can('exchange_rates', 'edit') ? setCreating : undefined}/> },
       { value: "revaluation", label: "تسعیر مانده‌ها", content: options.length>0&&<Panel className="grid gap-4">
         <PanelTitle>تسعیر مانده ارزی در تاریخ پایان دوره</PanelTitle>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -108,12 +111,12 @@ export function ExchangeView(){
         {draft&&<div className="grid gap-3 rounded-panel border border-border bg-surface p-4"><h3 className="font-medium">پیش‌نویس سند تسعیر</h3><JournalPostingReview journal={draft}/></div>}
         </TabContent></Panel> }
     ]}/>
-    <DialogPresence>{creating && <RateCreateDialog currencies={rateOptions} onClose={() => setCreating(false)}
-      onSaved={() => { setCreating(false); rates.reload(); }} />}</DialogPresence>
+
   </>;
 }
 
-function RatesPanel({ rates, currencies }: {
+function RatesPanel({ rates, currencies, onRevise }: {
+  onRevise?: (rate: FxRate) => void;
   rates: Resource<FxRate[]>;
   currencies: Resource<Currency[]>;
 }){
@@ -128,7 +131,8 @@ function RatesPanel({ rates, currencies }: {
           { label: 'منابع نرخ', kind: 'distinct', icon: GlobeIcon, by: 'source' },
           { label: 'تاریخ‌های اثر', kind: 'distinct', icon: CalendarDotsIcon, by: 'date' },
         ] }}><THead><tr><TH type="options">ارز</TH><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data?.map(row=><TR key={`${row.currency_code}:${row.effective_date}:${row.version}`} detail={() => setSelected(row)} statistics={{ ids: { currency: row.currency_code, source: row.source, date: row.effective_date } }}><TD><Button variant="ghost" onClick={() => setSelected(row)}>{row.currency_code}</Button></TD><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
-    {selected && <Dialog open placement="end" title="جزئیات نرخ ارز" onClose={() => setSelected(undefined)}>
+    {selected && <Dialog open placement="end" title="جزئیات نرخ ارز"
+      footer={onRevise && <Button onClick={() => onRevise(selected)}>ثبت نسخهٔ جدید</Button>} onClose={() => setSelected(undefined)}>
       <TreasuryRecord embedded label="نرخ تبدیل به ریال" amount={selected.rate_irr} fields={[
         ['ارز', selected.currency_code, 'type'],
         ['تاریخ اثر', formatDate(selected.effective_date), 'date'],
@@ -141,10 +145,10 @@ function RatesPanel({ rates, currencies }: {
   </Panel>;
 }
 
-function RateCreateDialog({currencies,onClose,onSaved}:{currencies:Currency[];onClose:()=>void;onSaved:()=>void}){
+function RateEntry({currencies,previous,onClose,onSaved}:{previous?:FxRate;currencies:Currency[];onClose:()=>void;onSaved:()=>void}){
   const {company:{company_id:id}}=useCompany();
-  const [currency,setCurrency]=useState('');
-  const [date,setDate]=useState(journalDateInput),[rate,setRate]=useState(''),[source,setSource]=useState(''),[evidence,setEvidence]=useState(''),[reason,setReason]=useState('');
+  const [currency,setCurrency]=useState(previous?.currency_code ?? '');
+  const [date,setDate]=useState(() => journalDateInput(previous?.effective_date)),[rate,setRate]=useState(previous?.rate_irr ?? ''),[source,setSource]=useState(previous?.source ?? ''),[evidence,setEvidence]=useState(''),[reason,setReason]=useState('');
   const {busy,fieldErrors,formError,reject,submit}=useFormSubmit('rate-create'),toast=useToast();
   const manual = Boolean(currency && source.trim() && source.trim() !== currencies.find(row => row.code === currency)?.default_rate_source);
   const value = parseOrderDecimal(rate, true);
@@ -160,15 +164,16 @@ function RateCreateDialog({currencies,onClose,onSaved}:{currencies:Currency[];on
     const result=await submit(()=>fxRatesApi.create(id,currency,{effective_date:iso,rate_irr:value,source:source.trim(),source_evidence:evidence.trim(),reason:reason.trim()||null}));
     if(result){toast.success('نسخه نرخ ثبت شد.');onSaved();}
   }
-  return <Dialog open title="ثبت نرخ ارز" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت نرخ</Button>}>
-    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ نرخ" summary={<TreasurySummary label="نرخ تبدیل به ریال" amount={value && value !== '0' ? value : null} />}>
+  return <TreasuryEntry id="rate-create" title={previous ? 'ثبت نسخهٔ جدید نرخ ارز' : 'ثبت نرخ ارز'}
+    icon={<CurrencyCircleDollarIcon size={24}/>} onClose={onClose} busy={busy} save={save}
+    submitLabel="ثبت نرخ" summaryLabel="خلاصهٔ نرخ" summary={<TreasurySummary label="نرخ تبدیل به ریال" amount={value && value !== '0' ? value : null} />}>
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-    <SelectField id="rate-create-currency" label="ارز" required value={currency} placeholder="انتخاب ارز" options={currencies.map(row=>({value:row.code,label:`${row.name} · ${row.code}`}))} onChange={event=>{setCurrency(event.target.value);setSource(currencies.find(row=>row.code===event.target.value)?.default_rate_source??'');}} error={fieldErrors.currency}/>
-    <TextField id="rate-create-effective_date" label="تاریخ اثر (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.effective_date}/>
+    <SelectField id="rate-create-currency" label="ارز" required disabled={Boolean(previous)} value={currency} placeholder="انتخاب ارز" options={currencies.map(row=>({value:row.code,label:`${row.name} · ${row.code}`}))} onChange={event=>{setCurrency(event.target.value);setSource(currencies.find(row=>row.code===event.target.value)?.default_rate_source??'');}} error={fieldErrors.currency}/>
+    <TextField id="rate-create-effective_date" label="تاریخ اثر (شمسی)" disabled={Boolean(previous)} calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.effective_date}/>
     <AmountField id="rate-create-rate_irr" label="نرخ تبدیل به ریال" required value={rate} onValueChange={setRate} error={fieldErrors.rate_irr}/>
     <TextField id="rate-create-source" label="منبع" required value={source} maxLength={120} onChange={event=>setSource(event.target.value)} error={fieldErrors.source}/>
     <TextAreaField id="rate-create-source_evidence" label="مدرک نرخ" required value={evidence} maxLength={500} onChange={event=>setEvidence(event.target.value)} error={fieldErrors.source_evidence}/>
     <TextAreaField id="rate-create-reason" label="علت نرخ دستی یا اصلاح" required={manual} value={reason} maxLength={500} onChange={event=>setReason(event.target.value)} error={fieldErrors.reason}/>
     <FormMessage>{formError}</FormMessage>
-  </div></DocumentEntryLayout></Dialog>;
+  </div></TreasuryEntry>;
 }

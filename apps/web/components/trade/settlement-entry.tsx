@@ -9,7 +9,7 @@ import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/use
 import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BankFeeField } from '@/components/treasury/bank-fee-field';
-import { useTransferDraft } from '@/components/treasury/transfer-create-dialog';
+import { useTransferDraft } from '@/components/treasury/transfer-entry';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/ui/choice-field';
@@ -34,6 +34,8 @@ type Props = {
   choices?: Direction[];
   initialParty?: string;
   initialOrder?: string;
+  initialBranch?: string | null;
+  initialCurrency?: string | null;
   workspace?: { branch?: string; order?: string };
   initialCheck?: TreasuryCheck;
   onClose: () => void;
@@ -82,12 +84,12 @@ export function CreateSettlement(props: Props) {
   </>;
 }
 
-function SettlementForm({ direction, initialCheck, initialParty, initialOrder, workspace, onClose, submitDraft, onCreated, embedded, tabs, tabsId, onBusy }: Props & {
+function SettlementForm({ direction, initialCheck, initialParty, initialOrder, initialBranch, initialCurrency, workspace, onClose, submitDraft, onCreated, embedded, tabs, tabsId, onBusy }: Props & {
   tabs: ReactNode;
   tabsId?: string;
   onBusy: (value: boolean) => void;
 }) {
-  const draft = useSettlementDraft({ direction, initialCheck, initialParty, initialOrder, onCreated, submitDraft, workspace });
+  const draft = useSettlementDraft({ direction, initialCheck, initialParty, initialOrder, initialBranch, initialCurrency, onCreated, submitDraft, workspace });
   useSettlementCommands(draft, Boolean(workspace));
   const { fieldErrors, kind, currency, instrumentOptions } = draft;
   const busy = draft.busy;
@@ -95,7 +97,7 @@ function SettlementForm({ direction, initialCheck, initialParty, initialOrder, w
   const title = submitDraft ? 'پاسخ به سؤال دستیار' : receipt ? 'ثبت دریافت' : 'ثبت پرداخت';
   const prefix = draft.prefix;
   const instrumentLabel = { cash_box: 'صندوق', bank_account: 'حساب بانکی', check: 'چک ثبت‌شده', payment_channel: 'کانال دریافت' }[kind];
-  const disabled = draft.loading || Boolean(draft.failure) || !draft.methods.length;
+  const disabled = draft.loading || Boolean(draft.failure) || !draft.methods.length || Boolean(draft.orders.error && draft.orderId);
   const methods = draft.methods;
   const submitLabel = submitDraft ? 'ارسال پاسخ' : 'ثبت اولیه';
   async function submit() {

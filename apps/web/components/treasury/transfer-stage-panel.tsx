@@ -11,7 +11,7 @@ import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { treasuryApi, type TreasuryTransfer, type TransferStage, type TreasuryStage } from '@/lib/api/treasury';
 import { formatDate, toPersianDigits } from '@/lib/format';
-import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
+import { journalDateInput, journalDateToIso, tehranIsoToday } from '@/lib/journal-format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { TreasuryStageReview } from './treasury-stage-review';
 
@@ -24,7 +24,7 @@ export function TransferStagePanel({ record, kind, onUpdated }: {
   const stage = record[kind];
   const title = kind === 'dispatch' ? 'خروج وجه از مبدأ' : 'دریافت وجه در مقصد';
   const [evidence, setEvidence] = useState(stage?.evidence ?? '');
-  const [date, setDate] = useState(() => journalDateInput(stage?.stage_date ?? (kind === 'dispatch' ? record.transfer_date : undefined)));
+  const [date, setDate] = useState(() => journalDateInput(stage?.stage_date ?? (kind === 'dispatch' || record.transfer_date > tehranIsoToday() ? record.transfer_date : undefined)));
   const [confirm, setConfirm] = useState<TreasuryStage | null>(null);
   const { fieldErrors, formError, busy, reject, submit, clearErrors } = useFormSubmit(`transfer-${kind}`);
   const toast = useToast();

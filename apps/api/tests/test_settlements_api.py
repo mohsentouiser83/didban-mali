@@ -164,6 +164,7 @@ def test_receipt_allocates_within_invoice_balance_and_keeps_excess_as_advance(
     assert [(item["invoice_id"], item["settled_irr"], item["open_irr"]) for item in items] == [
         (invoice, "600", "200")
     ]
+    assert items[0]["branch_id"] == books.north
     before = _ok(
         manager.get(
             f"{books.base}/settlements/receipt/open-items",

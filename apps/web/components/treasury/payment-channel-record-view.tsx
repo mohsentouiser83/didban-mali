@@ -9,7 +9,7 @@ import { CardIcon as CreditCardIcon } from '@solar-icons/react/line-duotone/card
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
-import { DetailField, FormMessage, TextAreaField } from '@/components/ui/field';
+import { FormMessage, TextAreaField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -27,7 +27,8 @@ import type { ChannelEventKind } from '@/lib/api/treasury-documents';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
-import { ChannelOperationDialog, ChannelReceiptDialog } from './payment-channel-forms';
+import { ChannelOperationEntry, ChannelReceiptEntry } from './payment-channel-forms';
+import { TreasuryRecord } from './treasury-summary';
 import { CreditEventPanel } from './credit-event-panel';
 import { useCreditReferences } from './credit-controls';
 
@@ -44,44 +45,52 @@ export function PaymentChannelRecordView({channelId}:{channelId:string}){
   const refs=useCreditReferences(channel?.branch_id??'');
   const [register,setRegister]=useState(false),[event,setEvent]=useState<ChannelEventKind|null>(null),[voiding,setVoiding]=useState<ChannelReceipt|null>(null);
   const base=`/companies/${id}/treasury`;
-  const create=can('treasury','create')&&canViewReceipts;
+  const create = can('treasury','create') && canViewReceipts;
+  const operate = can('treasury_documents','create') && can('treasury_documents','view');
+  const bank = can('bank_accounts','view');
+  const adjust = can('chart_of_accounts','view');
   const hasOpen=receipts.data?.some(row=>!row.void_reason&&BigInt(row.unsettled_irr)>0n);
   const validData=receipts.data&&!receipts.loading&&!receipts.error;
   const total=validData?receipts.data!.reduce((sum,row)=>sum+BigInt(row.unsettled_irr),0n).toString():null;
 
+  if (channel && register && create) return <ChannelReceiptEntry channel={channel}
+    onClose={() => setRegister(false)} onCreated={() => { setRegister(false); receipts.reload(); }} />;
+  if (channel && event && operate) return <ChannelOperationEntry channel={channel} kind={event}
+    receipts={receipts.data ?? []} onClose={() => setEvent(null)}
+    onCreated={row => { setEvent(null); router.push(`${base}/operations/${row.id}`); }} />;
   return <>
     <PageHeader title={channel?.name??'جزئیات کانال دریافت'} icon={<CreditCardIcon size={24}/>}/>
     {channels.loading&&!channel?<Panel><SkeletonRows/></Panel>:channels.error?<Panel><ErrorState message={errorMessage(channels.error)} action={<Button onClick={channels.reload}>تلاش مجدد</Button>}/></Panel>:!channel?<Panel><ErrorState message="کانال دریافت در دسترس نیست."/></Panel>:<>
-      <Panel className="grid gap-4">
-        <dl className="grid gap-3 sm:grid-cols-3">
-          <DetailField label="نوع کانال" icon={detailIcon('type')}><span className="font-medium">{channelLabels[channel.kind]}</span></DetailField>
-          <DetailField label="حساب واسط" icon={detailIcon('account')}><span className="font-medium">{chart.data?.find(row=>row.id===channel.clearing_account_id)?.title??'—'}</span></DetailField>
-          <DetailField label="شعبه" icon={detailIcon('branch')}><span className="font-medium">{channel.branch_id?refs.branches.data?.find(row=>row.id===channel.branch_id)?.name??'—':'شعبه مرکزی'}</span></DetailField>
-          <DetailField label="رسید‌های تسویه‌نشده قابل مشاهده" icon={detailIcon('balance')}><span className="font-semibold text-primary">{total===null?'ناموجود':formatOrderAmount(total)}</span></DetailField>
-        </dl>
-        {create&&<DetailActions>
-          <Button icon={detailIcon('receipt')} variant="primary" onClick={()=>setRegister(true)}>ثبت رسید</Button>
-          <Button icon={detailIcon('destination')} variant="soft" disabled={!hasOpen||!validData} onClick={()=>setEvent('channel_payout')}>ثبت واریز تسویه</Button>
-          <Button icon={detailIcon('difference')} variant="soft" disabled={!hasOpen||!validData} onClick={()=>setEvent('channel_shortage')}>تعدیل کسری</Button>
-          <Button icon={detailIcon('source')} variant="soft" onClick={()=>setEvent('channel_overage')}>ثبت اضافه واریز</Button>
-        </DetailActions>}
-      </Panel>
+      <TreasuryRecord label="ماندهٔ رسیدهای قابل مشاهده" amount={total} fields={[
+        ['کد کانال', channel.code, 'reference'],
+        ['نوع کانال', channelLabels[channel.kind], 'type'],
+        ['حساب واسط', chart.data?.find(row => row.id === channel.clearing_account_id)?.title ?? '—', 'account'],
+        ['شعبه', channel.branch_id ? refs.branches.data?.find(row => row.id === channel.branch_id)?.name ?? '—' : 'شعبه مرکزی', 'branch'],
+      ]}>
+        <DetailActions>
+          {create && <Button icon={detailIcon('receipt')} onClick={() => setRegister(true)}>ثبت رسید</Button>}
+          {operate && canViewReceipts && bank && <Button icon={detailIcon('destination')} variant="soft"
+            disabled={!hasOpen || !validData} onClick={() => setEvent('channel_payout')}>ثبت واریز تسویه</Button>}
+          {operate && canViewReceipts && adjust && <Button icon={detailIcon('difference')} variant="soft"
+            disabled={!hasOpen || !validData} onClick={() => setEvent('channel_shortage')}>تعدیل کسری</Button>}
+          {operate && bank && adjust && <Button icon={detailIcon('source')} variant="soft"
+            onClick={() => setEvent('channel_overage')}>ثبت اضافه واریز</Button>}
+        </DetailActions>
+      </TreasuryRecord>
       <SectionTabs label="عملیات کانال دریافت" sections={[
         { value: "receipts", label: "رسیدها", content: <>
           <Panel className="grid gap-3"><PanelTitle>رسید‌ها و تخصیص تسویه</PanelTitle>
           {!canViewReceipts?<p className="text-sm text-muted">مشاهدهٔ رسید مستلزم دسترسی به عملیات بانکداری و اسناد حسابداری است.</p>:receipts.loading?<SkeletonRows/>:receipts.error?<ErrorState message={errorMessage(receipts.error)} action={<Button onClick={receipts.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="رسید‌های کانال" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<CreditCardIcon size={40}/>} title="رسیدی ثبت نشده است"/>}><THead><tr><TH>مرجع و سند</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>تسویه‌شده</TH><TH>کسری تعدیل‌شده</TH><TH>مانده</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>
             {receipts.data?.length ? receipts.data.map(row=><TR key={row.id} detail={`/companies/${id}/journals/${row.journal_id}`}><TD><TableDataLink href={`/companies/${id}/journals/${row.journal_id}`}>{row.reference}</TableDataLink></TD>
-              <TD>{formatDate(row.receipt_date)}</TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{formatOrderAmount(row.payout_irr)}</TD><TD>{formatOrderAmount(row.adjusted_shortage_irr)}</TD><TD>{formatOrderAmount(row.unsettled_irr)}</TD><TD>{row.void_reason?<><Badge>ابطال‌شده</Badge><p className="text-xs">{row.void_reason}</p></>:<Badge tone={row.unsettled_irr==='0'?'success':'warning'}>{row.unsettled_irr==='0'?'تسویه‌شده':'باز'}</Badge>}</TD><TD className="text-end w-px whitespace-nowrap"><RowActions label={`عملیات ${row.reference}`} actions={can('treasury','approve')&&!row.void_reason&&row.allocated_irr==='0' ? [{id:'void',label:'ابطال ثبت رسید',destructive:true,onSelect:()=>setVoiding(row)}] : []}/></TD></TR>) : null}
+              <TD>{formatDate(row.receipt_date)}</TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{formatOrderAmount(row.payout_irr)}</TD><TD>{formatOrderAmount(row.adjusted_shortage_irr)}</TD><TD>{formatOrderAmount(row.unsettled_irr)}</TD><TD>{row.void_reason?<><Badge>ابطال‌شده</Badge><p className="text-xs">{row.void_reason}</p></>:<Badge tone={row.unsettled_irr==='0'?'success':'warning'}>{row.unsettled_irr==='0'?'تسویه‌شده':'باز'}</Badge>}</TD><TD className="text-end w-px whitespace-nowrap"><RowActions label={`عملیات ${row.reference}`} actions={can('channel_receipts','approve')&&!row.void_reason&&row.allocated_irr==='0' ? [{id:'void',label:'ابطال ثبت رسید',destructive:true,onSelect:()=>setVoiding(row)}] : []}/></TD></TR>) : null}
           </tbody></Table>}
           </Panel>
         </> },
         { value: "events", label: "رویدادها", content: <>
-          {can('treasury','view')?<CreditEventPanel scope={channelId}/>:<p className="text-sm text-muted">مجوز مشاهدهٔ عملیات بانکداری لازم است.</p>}
+          {can('treasury_documents','view')?<CreditEventPanel scope={channelId}/>:<p className="text-sm text-muted">مجوز مشاهدهٔ عملیات بانکداری لازم است.</p>}
         </> },
-        { value: "reconciliation", label: "مغایرت‌گیری", content: can('reconciliation','view')&&can('bank_accounts','view')&&<PayoutReconciliationPanel channel={channel}/> }
+        { value: "reconciliation", label: "مغایرت‌گیری", content: can('treasury_documents','view')&&can('payout_reconciliation','view')&&can('treasury','view')&&can('bank_accounts','view')&&<PayoutReconciliationPanel channel={channel}/> }
       ]}/>
-      <DialogPresence>{register&&<ChannelReceiptDialog channel={channel} onClose={()=>setRegister(false)} onCreated={()=>{setRegister(false);receipts.reload();}}/>}</DialogPresence>
-      <DialogPresence>{event&&<ChannelOperationDialog channel={channel} kind={event} receipts={receipts.data??[]} onClose={()=>setEvent(null)} onCreated={row=>router.push(`${base}/operations/${row.id}`)}/>}</DialogPresence>
       <DialogPresence>{voiding&&<VoidReceiptDialog channel={channel} receipt={voiding} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);receipts.reload();}}/>}</DialogPresence>
     </>}
   </>;

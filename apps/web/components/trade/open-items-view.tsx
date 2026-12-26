@@ -10,7 +10,8 @@ import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bil
 import { useState } from 'react';
 import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useOpenItemsRegister } from '@/hooks/use-settlement-registers';
-import { Dialog, DialogPresence } from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
+import { useTreasuryBranchName } from '@/components/treasury/credit-controls';
 import { TreasuryRecord } from '@/components/treasury/treasury-summary';
 import { CreateSettlement } from './settlement-entry';
 import { FinanceRowActions } from '@/components/finance-work/finance-row-actions';
@@ -37,6 +38,7 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
   const [creating, setCreating] = useState<(typeof rows)[number]>();
   const [selectedId, setSelectedId] = useState<string>();
   const selected = rows.find(row => row.invoice_id === selectedId);
+  const branchName = useTreasuryBranchName(selected?.branch_id ?? null);
   const canFollowUp = can('reports', 'create');
   const canCreate = can('settlements', 'create');
   const showActions = canCreate || canFollowUp;
@@ -47,6 +49,16 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
   };
   const title = directions.length === 2 ? 'مطالبات و بدهی‌های باز' : directions[0] === 'receipt' ? 'مطالبات باز' : 'بدهی‌های باز';
   const actions = invoice ? <Button variant="soft" onClick={() => setInvoice('')}>نمایش همهٔ صورت‌حساب‌ها</Button> : undefined;
+
+  if (creating && canCreate && directions.includes(creating.direction)) return <CreateSettlement
+    direction={creating.direction} initialParty={creating.counterparty_id} initialOrder={creating.order_id ?? undefined}
+    initialBranch={creating.branch_id} initialCurrency={creating.currency_code}
+    onClose={() => setCreating(undefined)}
+    onCreated={item => {
+      setCreating(undefined);
+      const path = item.direction === 'receipt' ? 'receipts' : 'payments';
+      router.push(`/companies/${id}/treasury/${path}?settlement=${item.id}`);
+    }} />;
 
   return <>
     <PageHeader icon={<ReceiptIcon size={24} />} title={title} />
@@ -135,6 +147,7 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
         ]}
         fields={[
           ['طرف حساب', selected.counterparty_name, 'person'],
+          ['شعبه', branchName, 'branch'],
           ['صورت‌حساب', selected.invoice_reference, 'reference'],
           ['تاریخ', formatDate(selected.invoice_date), 'date'],
           ['سررسید', selected.due_date ? formatDate(selected.due_date) : 'نامشخص', 'schedule'],
@@ -143,15 +156,6 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
             ? [['ماندهٔ ارزی', `${selected.open_original_amount} ${selected.currency_code}`, 'balance']] as const : []),
         ]} />
     </Dialog>}
-    <DialogPresence>
-      {creating && canCreate && directions.includes(creating.direction) && <CreateSettlement embedded
-        direction={creating.direction} initialParty={creating.counterparty_id} initialOrder={creating.order_id ?? undefined}
-        onClose={() => setCreating(undefined)}
-        onCreated={item => {
-          setCreating(undefined);
-          const path = item.direction === 'receipt' ? 'receipts' : 'payments';
-          router.push(`/companies/${id}/treasury/${path}?settlement=${item.id}`);
-        }} />}
-    </DialogPresence>
+
   </>;
 }

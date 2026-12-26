@@ -18,13 +18,15 @@ type Props = {
   direction: Direction;
   initialParty?: string;
   initialOrder?: string;
+  initialBranch?: string | null;
+  initialCurrency?: string | null;
   workspace?: { branch?: string; order?: string };
   initialCheck?: TreasuryCheck;
   onCreated?: (item: Settlement) => void;
   submitDraft?: (body: SettlementDraft) => Promise<void>;
 };
 
-export function useSettlementDraft({ direction, initialParty, initialOrder, initialCheck, onCreated, submitDraft, workspace }: Props) {
+export function useSettlementDraft({ direction, initialParty, initialOrder, initialBranch, initialCurrency, initialCheck, onCreated, submitDraft, workspace }: Props) {
   const { company: { company_id: id }, can, access } = useCompany();
   const [date, setDate] = useState(() => {
     const today = journalDateInput();
@@ -32,18 +34,18 @@ export function useSettlementDraft({ direction, initialParty, initialOrder, init
       ? journalDateInput(initialCheck.instrument_date) : today;
   });
   const [party, setParty] = useState(initialCheck?.counterparty_id ?? initialParty ?? '');
-  const [selectedBranch, setBranch] = useState<string | undefined>(initialCheck?.branch_id ?? workspace?.branch);
+  const [selectedBranch, setBranch] = useState<string | undefined>(initialCheck ? initialCheck.branch_id ?? '' : initialBranch !== undefined ? initialBranch ?? '' : workspace?.branch);
   const [orderId, setOrderId] = useState(workspace?.order ?? initialOrder ?? '');
   const [instrument, setInstrument] = useState(initialCheck?.id ?? '');
   const [amount, setAmount] = useState(initialCheck?.amount_irr ?? '');
   const [fee, setFee] = useState('');
   const [reference, setReference] = useState(initialCheck?.reference ?? '');
-  const [currency, setCurrency] = useState('');
+  const [currency, setCurrency] = useState(initialCurrency ?? '');
   const [rate, setRate] = useState<FxRate | null>(null);
   const [original, setOriginal] = useState('');
   const prefix = `${workspace ? "assistant-" : ""}settlement-create-${direction}`;
   const form = useFormSubmit(prefix, {
-    purchase_order_id: 'order', sales_order_id: 'order', settlement_rate_irr: 'settlement_rate_version',
+    instrument_kind: 'instrument_id', purchase_order_id: 'order', sales_order_id: 'order', settlement_rate_irr: 'settlement_rate_version',
     settlement_rate_source: 'settlement_rate_version', settlement_rate_effective_date: 'settlement_rate_version',
   });
   const requestKey = useTradeDraftRequestKey();
@@ -76,7 +78,7 @@ export function useSettlementDraft({ direction, initialParty, initialOrder, init
   const branch = selectedBranch ?? activeParties.find(row => row.id === party)?.branch_id ?? '';
   const partyOptions = activeParties.filter(row => !row.branch_id || !branch || row.branch_id === branch);
   const chosenParty = partyOptions.find(row => row.id === party);
-  const orderOptions = (orders.data ?? []).filter(row => row.branch_id === (branch || null) && currentDate && row.order_date <= currentDate)
+  const orderOptions = (masterKind ? orders.data ?? [] : []).filter(row => row.branch_id === (branch || null) && currentDate && row.order_date <= currentDate)
     .map(row => ({ value: row.id, label: `${row.number ?? row.id.slice(0, 8)} · ${formatDate(row.order_date)} · ${formatOrderAmount(row.subtotal_irr)}` }));
   const eligibleChecks = (initialCheck ? [initialCheck] : checks.data ?? []).filter(row =>
     row.status === 'registered' && row.direction === direction && row.counterparty_id === party &&
@@ -117,14 +119,17 @@ export function useSettlementDraft({ direction, initialParty, initialOrder, init
   async function save() {
     const errors: FieldErrors = {};
     if (!currentDate) errors.settlement_date = 'تاریخ معتبر وارد کنید.';
-    if (!chosenParty) errors.counterparty_id = 'طرف حساب را انتخاب کنید.';
+    if (!chosenParty || (chosenParty.branch_id && chosenParty.branch_id !== branch)) errors.counterparty_id = 'طرف حساب را انتخاب کنید.';
     if (branchRequired && !branch) errors.branch_id = 'شعبه را انتخاب کنید.';
     else if (branch && can('branches', 'view') && !branchOptions.some(row => row.value === branch)) errors.branch_id = 'شعبهٔ فعال و مجاز را انتخاب کنید.';
     if (!reference.trim()) errors.reference = 'مرجع را وارد کنید.';
     if (orderId && !orderOptions.some(row => row.value === orderId)) errors.order = 'سفارش متناسب با طرف حساب، شعبه و تاریخ را انتخاب کنید.';
-    if (currency && (!rate || rate.currency_code !== currency)) errors.settlement_rate_version = 'نسخهٔ نرخ را انتخاب کنید.';
+    if (currency && (!rate || rate.currency_code !== currency || !currentDate || rate.effective_date > currentDate)) errors.settlement_rate_version = 'نسخهٔ نرخ را انتخاب کنید.';
     if (!instrumentOptions.some(row => row.value === instrument)) {
       errors.instrument_id = kind === 'check' ? 'چک ثبت‌شده و تاریخ آن را بررسی کنید.' : 'ابزار متناسب با شعبه و ارز را انتخاب کنید.';
+    }
+    if (kind === 'check' && !eligibleChecks.some(row => row.id === instrument && row.amount_irr === amount)) {
+      errors.instrument_id = 'چک ثبت‌شده و مبلغ آن را بررسی کنید.';
     }
     if (currency) {
       if (!originalAmount || originalAmount === '0') errors.original_amount = 'مبلغ مثبت با حداکثر ۱۰ رقم اعشار وارد کنید.';

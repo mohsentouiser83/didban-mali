@@ -27,12 +27,12 @@ type SettlementDocument = { date: string } & (
   | { type: 'transfer'; record: TreasuryTransfer }
 );
 
-export function useSettlementRegister(scope?: Direction, transfersOnly = false) {
+export function useSettlementRegister(scope?: Direction, transfersOnly = false, enabled = true) {
   const { company: { company_id: id }, can } = useCompany();
   const allowedDirections = useSettlementDirections(scope);
   const directions = transfersOnly ? [] : allowedDirections;
   const showTransfers = !scope && can('treasury_transfers', 'view');
-  const key = directions.length || showTransfers ? `settlements:${id}:${directions}:${showTransfers}` : null;
+  const key = enabled && (directions.length || showTransfers) ? `settlements:${id}:${directions}:${showTransfers}` : null;
   const list = useResource(key, async signal => {
     const [batches, transfers] = await Promise.all([
       Promise.all(directions.map(direction => settlementsApi.list(id, direction, signal))),

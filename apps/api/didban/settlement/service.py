@@ -226,6 +226,7 @@ class SettlementRecord:
 class OpenItem:
     invoice_id: uuid.UUID
     order_id: uuid.UUID | None
+    branch_id: uuid.UUID | None
     counterparty_id: uuid.UUID
     counterparty_name: str
     invoice_reference: str
@@ -1791,6 +1792,7 @@ def open_items(
             OpenItem(
                 invoice_id=invoice.invoice_id,
                 order_id=invoice.order_id,
+                branch_id=invoice.branch_id,
                 counterparty_id=invoice.counterparty_id,
                 counterparty_name=names.get(invoice.counterparty_id, ""),
                 invoice_reference=invoice.reference,

@@ -59,7 +59,7 @@ function ReversalPreparation({ transfer, onClose, onCreated }: {
   onCreated: (reversal: TransferReversal) => void;
 }) {
   const { company: { company_id: id } } = useCompany();
-  const [date, setDate] = useState(journalDateInput);
+  const [date, setDate] = useState(() => journalDateInput(transfer.receipt?.stage_date ?? transfer.transfer_date));
   const [reason, setReason] = useState('');
   const request = useTradeDraftRequestKey();
   const { busy, fieldErrors, formError, reject, submit } = useFormSubmit('transfer-reversal');

@@ -72,7 +72,8 @@ export function useSettlementAllocations(item: Settlement, enabled: boolean) {
     signal => stageTwoApi.openItems(id, item.direction, query, signal));
   const order = item.sales_order_id ?? item.purchase_order_id;
   const rows = (openItems.data ?? []).filter(row => (row.currency_code ?? 'IRR') === (item.currency_code ?? 'IRR')
-    && (!order || row.order_id === order));
+    && (!order || row.order_id === order)
+    && (row.order_id !== null || row.branch_id === item.branch_id));
   const review = reviewAllocations(item, rows, values);
   const saved = new Map(item.allocations.map(row => [row.invoice_id, item.currency_code ? row.original_amount : row.amount_irr]));
   const dirty = Object.entries(values).some(([invoice, value]) => value !== (saved.get(invoice) ?? ''));

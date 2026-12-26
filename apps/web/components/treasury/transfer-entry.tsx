@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
-import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { ButtonLink } from '@/components/ui/button';
+import { WalletMoneyIcon } from '@solar-icons/react/bold-duotone/wallet-money';
+import { TreasuryEntry } from './treasury-entry';
 import { DocumentEntryFields } from '@/components/ui/document-entry';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
@@ -21,8 +22,6 @@ import { positiveRials } from '@/lib/settlement-amounts';
 
 import { BankFeeField, bankFeeError } from './bank-fee-field';
 import { bankDetails, TreasurySummary } from './treasury-summary';
-import { Panel } from '@/components/ui/panel';
-import { DocumentEntryLayout } from '@/components/ui/document-entry';
 
 type TransferProps = {
   original?: TreasuryTransfer;
@@ -30,18 +29,14 @@ type TransferProps = {
   onCreated: (record: TreasuryTransfer) => void;
 };
 
-export function TransferCreateDialog({ original, onClose, onCreated }: TransferProps) {
+export function TransferEntry({ original, onClose, onCreated }: TransferProps) {
   const draft = useTransferDraft({ original, onCreated });
-  return <Dialog open title={original ? 'ثبت انتقال جایگزین' : 'ثبت انتقال وجه'} placement="end"
-    onClose={() => { if (!draft.busy) onClose(); }}
-    footer={<><Button variant="cancel" disabled={draft.busy} onClick={onClose}>انصراف</Button>{draft.submitButton}</>}>
-    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ انتقال" summary={draft.summary}>
-      <Panel className="grid min-w-0 gap-3 @container">
-        {draft.headerFields}
-        {draft.fields}
-      </Panel>
-    </DocumentEntryLayout>
-  </Dialog>;
+  return <TreasuryEntry id="transfer-create" title={original ? 'ثبت انتقال جایگزین' : 'ثبت انتقال وجه'}
+    icon={<WalletMoneyIcon size={24} />} busy={draft.busy} disabled={draft.unavailable} save={draft.save}
+    onClose={onClose} summaryLabel="خلاصهٔ انتقال" summary={draft.summary}>
+    {draft.headerFields}
+    {draft.fields}
+  </TreasuryEntry>;
 }
 
 export function useTransferDraft({ original, onCreated, enabled = true }: {
@@ -71,7 +66,7 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
   const instruments = [...(cash.data ?? []), ...(banks.data ?? [])]
     .filter((row) => row.is_active && row.currency_code === 'IRR' && (!row.branch_id || row.branch_id === branch));
   const branchRequired = access?.branch_scope === 'selected';
-  const showFee = instruments.some(row => row.id === sourceId && row.kind === 'bank_account');
+  const showFee = can('treasury_documents', 'create') && instruments.some(row => row.id === sourceId && row.kind === 'bank_account');
   const options = instruments.map((row) => ({ value: row.id, label: `${row.kind === 'cash_box' ? 'صندوق' : 'بانک'} · ${row.name}` }));
   const branchOptions = [
     ...(!branchRequired ? [{ value: '', label: 'شعبه مرکزی' }] : []),
@@ -88,6 +83,7 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
     const errors: Record<string, string> = {};
     if (!iso) errors.transfer_date = 'تاریخ معتبر وارد کنید.';
     if (branchRequired && !branch) errors.branch_id = 'شعبه را انتخاب کنید.';
+    else if (branch && can('branches', 'view') && !branchOptions.some(row => row.value === branch)) errors.branch_id = 'شعبهٔ فعال و مجاز را انتخاب کنید.';
     if (!source) errors.source_id = 'مبدأ را انتخاب کنید.';
     if (!destination || sourceId === destinationId) errors.destination_id = 'مقصد متفاوتی انتخاب کنید.';
     if (!positiveRials(amount)) errors.amount_irr = 'مبلغ مثبت و صحیح به ریال وارد کنید.';
@@ -113,7 +109,6 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
     busy, save, unavailable: loading || Boolean(loadError),
     summary: <TreasurySummary label="مبلغ انتقال" amount={positiveRials(amount) ? amount : null}
       details={showFee ? bankDetails(amount, fee, 'transfer') : []} />,
-    submitButton: <Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button>,
     headerFields: <DocumentEntryFields>
       <TextField id="transfer-create-transfer_date" label="تاریخ انتقال" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.transfer_date} />
       {can('branches', 'view') && <SelectField id="transfer-create-branch_id" label="شعبه" required={branchRequired} placeholder="انتخاب شعبه" value={branch} disabled={Boolean(original)}

@@ -7,5 +7,5 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function Page({ params }: { params: Promise<{ documentId: string }> }) {
   const { documentId } = await params;
   if (!UUID.test(documentId)) notFound();
-  return <RequirePermission module="treasury" action="view"><CashOperationRecordView documentId={documentId} /></RequirePermission>;
+  return <RequirePermission module="treasury_documents" action="view"><CashOperationRecordView documentId={documentId} /></RequirePermission>;
 }

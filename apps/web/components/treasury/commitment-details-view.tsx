@@ -22,11 +22,11 @@ import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { TreasuryRecord } from './treasury-summary';
 import { CommitmentBadge } from './commitments-view';
-import { commitmentLabels } from './commitment-create-dialog';
+import { commitmentLabels } from './commitment-entry';
 import { CreditEventHistory, useCreditEvents } from './credit-event-panel';
-import { CreditEventDialog } from './credit-event-dialog';
+import { CreditEventEntry } from './credit-event-entry';
 import { useCreditReferences } from './credit-controls';
-import { Dialog, DialogPresence } from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
 
 const columns: [keyof InstallmentAmounts,string][]=[['principal_irr','اصل'],['interest_irr','سود'],['penalty_irr','جریمه']];
 
@@ -39,17 +39,23 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
   const result=useResource(`commitment:${id}:${commitmentId}`,(signal)=>creditInstrumentsApi.commitment(id,commitmentId,signal));
   const row=result.data,refs=useCreditReferences(row?.branch_id??'');
   const [event,setEvent]=useState<{kind:CommitmentEventKind;installment?:InstallmentRecord}|null>(null);
-  const base=`/companies/${id}/treasury`,create=can('treasury','create');
+  const base=`/companies/${id}/treasury`,create=can('treasury_documents','create') && can('treasury_documents','view');
   const loan=row?.kind==='loan';
   const events = useCreditEvents(commitmentId);
   const draw = events.data?.find(item => item.kind === 'loan_draw' && item.status === 'posted');
+  const guarantee = events.data?.find(item => item.kind === 'guarantee_record' && item.status === 'posted');
   const [selectedPosition, setSelectedPosition] = useState<number>();
   const selected = row?.installments.find(item => item.position === selectedPosition);
-  const canPay = (item: InstallmentRecord) => create && row?.status === 'active' && installmentTotal(item.remaining) !== '0';
+  const canPay = (item: InstallmentRecord) => create && Boolean(draw) && row?.status === 'active' && installmentTotal(item.remaining) !== '0';
   function pay(item: InstallmentRecord) {
     setSelectedPosition(undefined);
     setEvent({ kind: 'loan_payment', installment: item });
   }
+  if (row && event && create) return <CreditEventEntry kind={event.kind} scope={row.id} branch={row.branch_id}
+    earliestDate={event.installment && draw ? draw.document_date : guarantee?.document_date ?? row.document_date}
+    principalCode={draw?.entries.find(entry => entry.side === 'credit')?.account_code}
+    amount={row.amount_irr} installment={event.installment} onClose={() => setEvent(null)}
+    onCreated={doc => { setEvent(null); router.push(`${base}/operations/${doc.id}`); }} />;
   return <>
     <PageHeader title={row?commitmentLabels[row.kind]:'جزئیات تعهد'} icon={<BankIcon size={24}/>}/>
     {result.loading&&!row?<Panel><SkeletonRows/></Panel>:result.error?<Panel><ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/></Panel>:row&&<>
@@ -69,7 +75,7 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
          ]}><dl><DetailField label="مدرک" icon={detailIcon('evidence')}>{row.evidence}</DetailField></dl>
         <DetailActions>
           {create&&row.status==='registered'&&<Button icon={detailIcon('receipt')} onClick={()=>setEvent({kind:loan?'loan_draw':'guarantee_record'})}>{loan?'ثبت دریافت تسهیلات':'ثبت انتظامی ضمانت‌نامه'}</Button>}
-          {create&&!loan&&row.status==='active'&&<Button icon={detailIcon('receipt')} onClick={()=>setEvent({kind:'guarantee_release'})}>آزادسازی ضمانت‌نامه</Button>}
+          {create&&!loan&&guarantee&&row.status==='active'&&<Button icon={detailIcon('receipt')} onClick={()=>setEvent({kind:'guarantee_release'})}>آزادسازی ضمانت‌نامه</Button>}
         </DetailActions>
       </TreasuryRecord>
       {loan && <Panel className="grid gap-3"><PanelTitle>برنامه اقساط</PanelTitle>
@@ -94,7 +100,7 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
           })}</tbody>
         </Table>
       </Panel>}
-      <CreditEventHistory result={events} />
+      {can('treasury_documents', 'view') && <CreditEventHistory result={events} />}
       {selected && <Dialog open placement="end" title={`قسط ${toPersianDigits(String(selected.position))}`}
         onClose={() => setSelectedPosition(undefined)}
         footer={canPay(selected) && <Button onClick={() => pay(selected)}>ثبت پرداخت</Button>}>
@@ -111,11 +117,7 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
           </Table>
         </TreasuryRecord>
       </Dialog>}
-      <DialogPresence>{event && <CreditEventDialog kind={event.kind} scope={row.id} branch={row.branch_id}
-        earliestDate={event.installment && draw ? draw.document_date : row.document_date}
-        principalCode={draw?.entries.find(entry => entry.side === 'credit')?.account_code}
-        amount={row.amount_irr} installment={event.installment} onClose={() => setEvent(null)}
-        onCreated={doc => router.push(`${base}/operations/${doc.id}`)} />}</DialogPresence>
+
     </>}
   </>;
 }

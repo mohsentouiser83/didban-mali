@@ -9,12 +9,12 @@ const registers = [
   { path: 'payables', label: 'بدهی‌های باز', modules: ['settlements', 'purchasing', 'counterparties'] },
   { path: 'checks', label: 'چک‌ها', modules: ['checks'] },
   { path: 'transfers', label: 'انتقال وجه', modules: ['treasury_transfers'] },
-  { path: 'activity', label: 'گردش حساب‌ها', modules: ['treasury', 'reports'] },
-  { path: 'operations', label: 'شمارش صندوق', modules: ['treasury', 'cashboxes'] },
-  { path: 'liquidity', label: 'وضعیت نقدینگی', modules: ['treasury', 'reports'] },
-  { path: 'liquidity/forecast', label: 'پیش‌بینی نقدینگی', modules: ['treasury', 'reports'] },
+  { path: 'activity', label: 'گردش حساب‌ها', modules: ['cash_activity', 'reports'] },
+  { path: 'operations', label: 'شمارش صندوق', modules: ['treasury_documents', 'cashboxes'] },
+  { path: 'liquidity', label: 'وضعیت نقدینگی', modules: ['treasury', 'reports', 'reconciliation', 'bank_accounts', 'cashboxes'] },
+  { path: 'liquidity/forecast', label: 'پیش‌بینی نقدینگی', modules: ['treasury', 'reports', 'reconciliation', 'bank_accounts', 'cashboxes'] },
   { path: 'exchange', label: 'ارز و تسعیر', modules: ['treasury'] },
-  { path: 'commitments', label: 'تسهیلات و ضمانت‌نامه‌ها', modules: ['treasury'] },
+  { path: 'commitments', label: 'تسهیلات و ضمانت‌نامه‌ها', modules: ['treasury_commitments'] },
 ] as const;
 
 export type TreasuryPath = typeof registers[number]['path'];
@@ -30,7 +30,10 @@ const groups: readonly TreasuryGroup[] = [
 ];
 
 export function treasuryRegisters(can: PermissionCheck): TreasuryRegister[] {
-  return registers.filter(register => register.modules.every(module => can(module, 'view')));
+  return registers.filter(register => {
+    if (register.path === 'exchange' && can('exchange_rates', 'view') && can('currencies', 'view')) return true;
+    return register.modules.every(module => can(module, 'view'));
+  });
 }
 
 export function treasuryGroups(can: PermissionCheck) {

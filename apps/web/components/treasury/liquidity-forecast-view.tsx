@@ -24,7 +24,7 @@ import { useFormSubmit } from '@/hooks/use-form-submit';
 import { liquidityApi, type Driver, type Forecast, type ForecastDay, type Projection } from '@/lib/api/liquidity';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
-import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
+import { journalDateInput, journalDateToIso, tehranIsoToday } from '@/lib/journal-format';
 import { CashSummary, Coverage, liquidityLabel, liquidityModules, money, MoneyCard, MoneyMetric } from './liquidity-shared';
 
 export function LiquidityForecastView(){
@@ -38,7 +38,8 @@ function LiquidityForecast({ iso }: { iso: string }) {
   const saveKey=useRef<{date:string;key:string}|null>(null);
   const {busy: saving,formError: saveError,submit: saveSubmit}=useFormSubmit('forecast-save');
   const permitted=liquidityModules.every(module=>can(module,'view'));
-  const forecast=useResource(permitted&&iso?`forecast:${id}:${iso}`:null,signal=>liquidityApi.forecast(id,iso!,signal));
+  const future = Boolean(iso && iso > tehranIsoToday());
+  const forecast=useResource(permitted&&iso&&!future?`forecast:${id}:${iso}`:null,signal=>liquidityApi.forecast(id,iso!,signal));
   const [comparison,setComparison]=useState<Forecast|null>(null),[creating,setCreating]=useState(false);
   const [selected,setSelected]=useState<ForecastDay|null>(null),[unknown,setUnknown]=useState<Driver[]|null>(null);
   const base=`/companies/${id}/treasury/liquidity`;
@@ -51,8 +52,9 @@ function LiquidityForecast({ iso }: { iso: string }) {
     if(result)router.push(`${base}/forecast/snapshots/${result.id}?as_of=${result.as_of}`);
   }
   return <>
-    <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<>{forecast.data&&<><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</>}</>}/>
+    <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<>{forecast.data&&<><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('cash_forecasts','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</>}</>}/>
     <TreasuryRegisterNavigation current={'liquidity/forecast'} />
+    {future && <ErrorState message="برای پیش‌بینی، تاریخ امروز یا یکی از روزهای گذشته را انتخاب کنید."/>}
     <FormMessage>{saveError}</FormMessage>
     {!permitted?<ErrorState message="دسترسی لازم برای مشاهده پیش‌بینی نقدینگی وجود ندارد."/>:forecast.loading?<SkeletonRows/>:forecast.error?<ErrorState message={errorMessage(forecast.error)} action={<Button onClick={forecast.reload}>تلاش مجدد</Button>}/>:forecast.data&&<>
       <CashSummary position={forecast.data.opening}/><Coverage limits={[...new Set([...forecast.data.baseline.coverage_limits,...forecast.data.unavailable_sources])]}/>
@@ -94,7 +96,7 @@ function ScenarioDialog({forecast,onClose,onCompared}:{forecast:Forecast;onClose
     next.setUTCDate(next.getUTCDate() + 1);
     return journalDateInput(next.toISOString().slice(0, 10));
   });
-  const {busy,fieldErrors,formError,reject,submit}=useFormSubmit('liquidity-scenario');
+  const {busy,fieldErrors,formError,reject,submit}=useFormSubmit('liquidity-scenario', { scenarios: 'driver' });
   async function compare(){
     const iso=journalDateToIso(date),selected=driver===''?undefined:drivers[Number(driver)],errors:Record<string,string>={};
     if(!name.trim())errors.name='نام سناریو را وارد کنید.';

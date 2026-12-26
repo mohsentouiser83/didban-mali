@@ -22,11 +22,10 @@ import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount } from '@/lib/trade-orders';
-import { CheckCreateDialog } from './check-forms';
+import { CheckEntry } from './check-forms';
 import { useCreditReferences } from './credit-controls';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
-import { DialogPresence } from '@/components/ui/dialog';
 
 export const checkStatusLabels: Record<CheckStatus,string> = { registered:'ثبت اولیه', outstanding:'وصول‌نشده', presented:'واگذار‌شده به بانک', cleared:'تسویه بانکی', returned:'برگشتی', cancelled:'باطل‌شده' };
 export function CheckStatusBadge({ status }: { status: CheckStatus }) {
@@ -49,9 +48,12 @@ export function ChecksView() {
   if (start) query.set('due_from',start);
   if (end) query.set('due_through',end);
   const result = useResource(valid ? `checks:${id}:${query}` : null, (signal) => creditInstrumentsApi.checks(id,query,signal));
+  const canCreate = can('checks', 'create') && can('counterparties', 'view');
+  if (creating && canCreate) return <CheckEntry onClose={() => setCreating(false)}
+    onCreated={row => { setCreating(false); router.push(`${base}/checks/${row.id}`); }} />;
   return <>
     <PageHeader title="چک‌ها" icon={<MoneyIcon size={24} />} inlineActions
-      actions={can('checks', 'create') && <Button icon={<PlusIcon size={18}/>}
+      actions={canCreate && <Button icon={<PlusIcon size={18}/>}
         onClick={() => setCreating(true)}>ثبت چک</Button>} />
     <TableToolbarScope>
       <Panel className="grid gap-4">
@@ -124,6 +126,5 @@ export function ChecksView() {
         </nav>}
       </Panel>
     </TableToolbarScope>
-    <DialogPresence>{creating&&<CheckCreateDialog onClose={()=>setCreating(false)} onCreated={(row)=>router.push(`${base}/checks/${row.id}`)}/>}</DialogPresence>
   </>;
 }

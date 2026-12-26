@@ -5,7 +5,7 @@ import { useResource } from './use-resource';
 
 export function useCashCounts() {
   const { company: { company_id: id }, can } = useCompany();
-  const allowed = can('treasury', 'view') && can('cashboxes', 'view');
+  const allowed = can('treasury_documents', 'view') && can('cashboxes', 'view');
   const list = useResource(allowed ? `cash-counts:${id}` : null, async signal => {
     const [documents, boxes] = await Promise.all([
       treasuryDocumentsApi.cashCounts(id, signal),

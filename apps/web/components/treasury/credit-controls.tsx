@@ -16,15 +16,25 @@ export function useCreditBanks() {
     (signal) => masterApi.list(id, 'bank_account', signal));
 }
 
+export function useTreasuryBranches() {
+  const { company: { company_id: id }, can } = useCompany();
+  return useResource(can('branches','view') ? `treasury-branches:${id}` : null, (signal) => accessApi.listBranches(id, { signal }));
+}
+
+export function useTreasuryBranchName(branchId: string | null) {
+  const branches = useTreasuryBranches();
+  return branchId ? branches.data?.find(row => row.id === branchId)?.name ?? '—' : 'شعبه مرکزی';
+}
+
 export function useCreditReferences(branch: string) {
   const { company: { company_id: id }, can, access } = useCompany();
-  const branches = useResource(can('branches','view') ? `treasury-branches:${id}` : null, (signal) => accessApi.listBranches(id, { signal }));
+  const branches = useTreasuryBranches();
   const parties = useResource(can('counterparties','view') ? `treasury-parties:${id}` : null, (signal) => masterApi.list(id,'counterparty',signal));
   const banks = useCreditBanks();
   const branchRequired = access?.branch_scope === 'selected';
   return {
     branches, parties, banks, branchRequired,
-    branchOptions: [{ value: '', label: branchRequired ? 'انتخاب شعبه' : 'شعبه مرکزی' }, ...(branches.data ?? [])
+    branchOptions: [...(branchRequired ? [] : [{ value: '', label: 'شعبه مرکزی' }]), ...(branches.data ?? [])
       .filter((row) => row.is_active && (!branchRequired || access.branch_ids.includes(row.id))).map((row) => ({ value: row.id, label: row.name }))],
     partyOptions: (parties.data ?? []).filter((row) => row.is_active && (!row.branch_id || row.branch_id === branch)).map((row) => ({ value: row.id, label: row.name })),
     bankOptions: (banks.data ?? []).filter((row) => row.is_active && row.currency_code === 'IRR' && (!row.branch_id || row.branch_id === branch)).map((row) => ({ value: row.id, label: row.name })),

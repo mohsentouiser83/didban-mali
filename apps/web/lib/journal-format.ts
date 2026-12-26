@@ -92,7 +92,7 @@ const tehranToday = new Intl.DateTimeFormat('en-CA', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Tehran',
 });
 
-function tehranIsoToday() {
+export function tehranIsoToday() {
   const parts = tehranToday.formatToParts(new Date());
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? '';
   return `${part('year')}-${part('month')}-${part('day')}`;

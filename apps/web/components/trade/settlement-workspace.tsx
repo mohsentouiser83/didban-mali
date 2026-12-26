@@ -10,21 +10,21 @@ import { CreateSettlement } from './settlement-entry';
 import type { Metric } from '@/components/ui/list-statistics';
 import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
 import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TransferBadge, transferLabels } from '@/components/treasury/transfer-status';
-import { TransferCreateDialog } from '@/components/treasury/transfer-create-dialog';
+import { TransferEntry } from '@/components/treasury/transfer-entry';
 import type { TreasuryTransfer } from '@/lib/api/treasury';
 import { creditInstrumentsApi } from '@/lib/api/credit-instruments';
 import { AmountField } from '@/components/ui/amount-field';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { DialogPresence, Dialog } from '@/components/ui/dialog';
+import { ConfirmDialog, DialogPresence } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
-import { TableDataButton, TableDataLink } from '@/components/ui/table-data-link';
+import { TableDataLink } from '@/components/ui/table-data-link';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useToast } from '@/components/ui/toast';
@@ -35,12 +35,11 @@ import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { useSettlementRegister } from '@/hooks/use-settlement-registers';
 import { errorMessage } from '@/lib/api/messages';
 import { settlementsApi, type Direction, type Settlement } from '@/lib/api/settlements';
-import { LiveFormContext } from '@/hooks/use-live-form';
 import { useAllocationCommands } from '@/hooks/use-settlement-commands';
 import { useSettlementAllocations } from '@/hooks/use-settlement-allocations';
 import { DocumentEntryLines, DocumentEntryRow } from '@/components/ui/document-entry';
 import { bankDetails, TreasuryRecord } from '@/components/treasury/treasury-summary';
-import { useCreditReferences } from '@/components/treasury/credit-controls';
+import { useTreasuryBranchName } from '@/components/treasury/credit-controls';
 import { DetailActions, detailIcon } from '@/components/ui/detail';
 import type { Journal } from '@/lib/api/journals';
 import { formatDate, toPersianDigits } from '@/lib/format';
@@ -53,7 +52,6 @@ const money = (value: string | null | undefined) => value == null ? '—' : form
 export function SettlementWorkspace({ direction: scope, initialCheckId, initialSettlementId, transfersOnly = false }: { transfersOnly?: boolean; direction?: Direction; initialCheckId?: string; initialSettlementId?: string }) {
   const { company: { company_id: id }, can } = useCompany();
   const router = useRouter();
-  const inline = Boolean(useContext(LiveFormContext));
   const [creating, setCreating] = useState(Boolean(initialCheckId));
   const createButton = useRef<HTMLButtonElement>(null);
   const wasCreating = useRef(false);
@@ -62,15 +60,12 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
     wasCreating.current = creating;
   }, [creating]);
   const [checkContext, setCheckContext] = useState(initialCheckId);
-  const [dismissedInitial, setDismissedInitial] = useState(false);
-  const [selected, setSelected] = useState<Settlement | null>(null);
-  const { directions, showTransfers, list } = useSettlementRegister(scope, transfersOnly);
+  const { directions, showTransfers, list } = useSettlementRegister(scope, transfersOnly, !initialSettlementId);
   const direction = directions[0];
   const initialCheck = useResource(checkContext && creating && can('treasury','view') && can('treasury','create') && can('checks','view') && can('settlements','create') ? `settlement-check:${id}:${checkContext}` : null,
     (signal) => creditInstrumentsApi.check(id, checkContext!, signal));
-  const initialDocument = !dismissedInitial && initialSettlementId
-    ? list.data?.find(row => row.type === 'settlement' && row.record.id === initialSettlementId) : undefined;
-  const active = selected ?? (initialDocument?.type === 'settlement' ? initialDocument.record : undefined);
+  const detail = useResource(initialSettlementId && direction ? `settlement:${id}:${direction}:${initialSettlementId}` : null,
+    signal => settlementsApi.get(id, direction, initialSettlementId!, signal));
   const canTransfer = showTransfers && can('treasury_transfers', 'create');
   const canSettle = Boolean(direction) && can('settlements', 'create');
   if (!direction && !showTransfers) return <EmptyState title="به این فهرست دسترسی ندارید." />;
@@ -87,7 +82,7 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
   const combined = directions.length === 2 || (directions.length === 1 && showTransfers);
   const title = !direction ? 'انتقال وجه' : combined ? 'اسناد دریافت و پرداخت' : direction === 'receipt' ? 'اسناد دریافت' : 'اسناد پرداخت';
   const createLabel = !direction ? 'ثبت انتقال وجه' : combined ? 'ثبت سند' : direction === 'receipt' ? 'ثبت دریافت' : 'ثبت پرداخت';
-  const refresh = (item: Settlement) => { setSelected(item); list.reload(); };
+  const detailPath = (item: Settlement) => `/companies/${id}/treasury/${item.direction === 'receipt' ? 'receipts' : 'payments'}?settlement=${item.id}`;
   const openTransfer = (record: TreasuryTransfer) => {
     setCreating(false);
     router.push(`/companies/${id}/treasury/transfers/${record.id}`);
@@ -95,14 +90,18 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
   const check = initialCheck.data;
   const validCheck = check?.direction === direction && check?.status === 'registered';
 
-  if (inline && active && directions.includes(active.direction)) {
-    return <SettlementDetails key={active.id} inline item={active} onUpdated={refresh}
-      onClose={() => { setSelected(null); setDismissedInitial(true); }} />;
+  if (initialSettlementId && direction) {
+    if (detail.loading) return <Panel><SkeletonRows /></Panel>;
+    if (detail.error) return <ErrorState message={errorMessage(detail.error)} action={<Button onClick={detail.reload}>تلاش مجدد</Button>} />;
+    if (detail.data) return <SettlementDetails key={detail.data.id} item={detail.data} onUpdated={detail.setData} />;
+  }
+  if (creating && canTransfer && !canSettle) {
+    return <TransferEntry onClose={() => setCreating(false)} onCreated={openTransfer} />;
   }
   if (canSettle && creating && !initialCheck.loading && !initialCheck.error && (!checkContext || validCheck)) {
     return <CreateSettlement key={directions.join()} direction={direction} choices={directions} initialCheck={check}
       onTransfer={canTransfer ? openTransfer : undefined}
-      onClose={() => setCreating(false)} onCreated={item => { setCreating(false); setDismissedInitial(true); refresh(item); }} />;
+      onClose={() => setCreating(false)} onCreated={item => { setCreating(false); router.push(detailPath(item)); }} />;
   }
 
   return <>
@@ -155,8 +154,8 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
           const item = document.record;
           return <TR key={`${item.direction}:${item.id}`}
             statistics={{ groups: [item.status === 'posted' ? item.direction : item.status === 'reversed' ? 'reversed' : 'pending'],
-              amountIrr: item.amount_irr }} detail={() => setSelected(item)}>
-            <TD><TableDataButton onClick={() => setSelected(item)}>{item.counterparty_name}</TableDataButton></TD>
+              amountIrr: item.amount_irr }} detail={detailPath(item)}>
+            <TD><TableDataLink href={detailPath(item)}>{item.counterparty_name}</TableDataLink></TD>
             <TD>{item.direction === 'receipt' ? 'دریافت' : 'پرداخت'}</TD>
             <TD>{formatDate(document.date)}</TD>
             <TD>{money(item.amount_irr)}</TD>
@@ -172,59 +171,68 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
     {creating && initialCheck.error ? <ErrorState message={errorMessage(initialCheck.error)} action={<Button onClick={() => setCreating(false)}>بستن</Button>}/> : null}
     {creating && checkContext && !initialCheck.loading && !initialCheck.error && !validCheck ?
       <ErrorState message="چک برای این دریافت یا پرداخت در دسترس نیست." action={<Button onClick={() => {setCheckContext(undefined);setCreating(false);}}>بستن</Button>}/> : null}
-    <DialogPresence>
-      {creating && canTransfer && !canSettle && <TransferCreateDialog onClose={() => setCreating(false)} onCreated={openTransfer} />}
-    </DialogPresence>
-    <DialogPresence>
-      {active && directions.includes(active.direction) && <SettlementDetails key={`${active.direction}:${active.id}`} item={active}
-        onClose={() => { setSelected(null); setDismissedInitial(true); }} onUpdated={refresh} />}
-    </DialogPresence>
   </>;
 }
 
-export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline?: boolean; item: Settlement; onClose: () => void; onUpdated: (item: Settlement) => void }) {
+export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline?: boolean; item: Settlement; onClose?: () => void; onUpdated: (item: Settlement) => void }) {
   const { company: { company_id: id }, can } = useCompany();
   const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
   const [evidence, setEvidence] = useState(item.evidence ?? '');
   const [reverse, setReverse] = useState(false);
   const [reason, setReason] = useState('');
-  const [date, setDate] = useState(journalDateInput);
+  const [date, setDate] = useState(() => journalDateInput(item.settlement_date));
   const [reversal, setReversal] = useState<Journal | null>(null);
   const requestKey = useTradeDraftRequestKey();
-  const canPrepare = can('settlements','create') && can('journals','create') && (item.status === 'unprepared' || item.status === 'draft');
-  const canPost = can('settlements','approve') && can('journals','approve') && can('journals','post');
+  const treasuryInstrument = item.instrument_kind === 'check' || item.instrument_kind === 'payment_channel';
+  const reversibleInstrument = item.instrument_kind === 'cash_box' || item.instrument_kind === 'check' ||
+    (item.instrument_kind === 'bank_account' && Boolean(item.currency_code));
+  const appliedAdvance = item.remaining_advance_irr != null && item.advance_irr != null &&
+    BigInt(item.remaining_advance_irr) < BigInt(item.advance_irr);
+  const canReverse = item.status === 'posted' && reversibleInstrument && !appliedAdvance &&
+    can('settlements','create') && can('journals','create') && (item.instrument_kind !== 'check' || can('treasury','create'));
+  const canPrepare = (!treasuryInstrument || can('treasury', 'create')) && can('settlements','create') && can('journals','create') && (item.status === 'unprepared' || item.status === 'draft');
+  const canPost = (!treasuryInstrument || can('treasury', 'approve')) && can('settlements','approve') && can('journals','approve') && can('journals','post');
   const review = useSettlementAllocations(item, canPrepare);
-  const { branches } = useCreditReferences(item.branch_id ?? '');
+  const branchName = useTreasuryBranchName(item.branch_id);
   const orderId = item.sales_order_id ?? item.purchase_order_id;
   const orderPath = tradeOrderPath(id, item.direction === 'receipt' ? 'sale' : 'purchase');
   const { openItems } = review;
-  const fieldMap: Record<string, string> = {};
+  const fieldMap: Record<string, string> = { settlement_date: 'allocations' };
   review.allocations.forEach((row, index) => {
     for (const field of ['invoice_id', 'amount_irr', 'original_amount']) {
       fieldMap[`allocations.${index}.${field}`] = `allocations.${row.invoice_id}`;
     }
   });
   const prefix = inline ? 'assistant-review-' + item.direction : 'settlement-review';
-  const { busy, fieldErrors, formError, submit, reject, clearFieldErrors } = useFormSubmit(prefix, fieldMap);
+  const { busy, fieldErrors, formError, submit, reject, clearFieldErrors, clearErrors } = useFormSubmit(prefix, fieldMap);
   useAllocationCommands(item, review, !!inline && canPrepare, busy);
-  const reviewDirty = evidence.trim() !== (item.evidence ?? '') || review.dirty;
+  const reviewDirty = canPrepare && (evidence.trim() !== (item.evidence ?? '') || review.dirty);
+  const reviewBlocked = canPrepare && (openItems.loading || Boolean(openItems.error) || Object.keys(review.errors).length > 0);
   const advanceLabel = item.direction === 'receipt' ? 'پیش‌دریافت' : 'پیش‌پرداخت';
   const unit = item.currency_code || 'ریال';
   const remaining = review.formattedRemaining;
 
   async function prepare() {
-    if (!evidence.trim()) return reject({ evidence: 'مدرک یا توضیح تخصیص را وارد کنید.' });
-    if (Object.keys(review.errors).length) return reject(review.errors);
+    const errors = {
+      ...(!evidence.trim() ? { evidence: 'مدرک یا توضیح تخصیص را وارد کنید.' } : {}),
+      ...review.errors,
+    };
+    if (Object.keys(errors).length) return reject(errors);
     const result = await submit(() => settlementsApi.prepare(id, item.direction, item.id, {
       version: item.version, evidence: evidence.trim(), allocations: review.allocations,
     }));
-    if (result) { onUpdated(result); toast.success('پیش‌نویس سند آماده شد.'); }
+    if (result) {
+      setEvidence(result.evidence ?? '');
+      onUpdated(result);
+      toast.success('پیش‌نویس سند آماده شد.');
+    }
   }
 
   async function post() {
-    if (!item.version || !item.digest || reviewDirty) return;
+    if (!item.version || !item.digest || reviewDirty || reviewBlocked || !confirm || !canPost) return;
     const result = await submit(() => settlementsApi.post(id,item.direction,item.id,item.version!,item.digest!));
-    if (result) { onUpdated(result); toast.success('ثبت قطعی انجام شد.'); }
+    if (result) { setConfirm(false); onUpdated(result); toast.success('ثبت قطعی انجام شد.'); }
   }
 
   async function prepareReversal() {
@@ -241,7 +249,12 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
   async function postReversal() {
     if (!reversal) return;
     const result = await submit(() => settlementsApi.postReversal(id,item.direction,item.id,reversal));
-    if (result) { toast.success('برگشت ثبت شد.'); onUpdated({ ...item, status: 'reversed', reversal_id: result.id }); setReverse(false); }
+    if (result) {
+      toast.success('برگشت ثبت شد.');
+      onUpdated({ ...item, status: 'reversed', reversal_id: result.id });
+      setReverse(false);
+      setReversal(null);
+    }
   }
 
   const actions = canPrepare ? (
@@ -254,12 +267,15 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
     ) : undefined;
   const content = (
     <div className="flex flex-col gap-4">
-      <TreasuryRecord embedded={!inline} label={item.direction === 'receipt' ? 'مبلغ دریافت' : 'مبلغ پرداخت'}
+      <TreasuryRecord embedded={inline} label={item.direction === 'receipt' ? 'مبلغ دریافت' : 'مبلغ پرداخت'}
         amount={item.amount_irr} details={[
           ...bankDetails(item.amount_irr, item.bank_fee_irr, item.direction),
           ...(item.currency_code && item.original_amount ? [
             ['مبلغ ارزی', `${formatOrderQuantity(item.original_amount)} ${item.currency_code}`],
             ['نرخ ارز', money(item.settlement_rate_irr)],
+            ['تاریخ نرخ', item.settlement_rate_effective_date ? formatDate(item.settlement_rate_effective_date) : 'نامشخص'],
+            ['منبع نرخ', item.settlement_rate_source ?? 'نامشخص'],
+            ['نسخهٔ نرخ', item.settlement_rate_version ? toPersianDigits(String(item.settlement_rate_version)) : 'نامشخص'],
           ] as const : []),
           ...(item.allocated_irr != null ? [['تخصیص ثبت‌شده', money(item.allocated_irr)] as const] : []),
           ...(item.advance_irr != null ? [[advanceLabel, money(item.advance_irr)] as const] : []),
@@ -269,7 +285,7 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
           ['وضعیت', <Badge key="status" tone={item.status === 'posted' ? 'success' : 'neutral'}>{statusLabels[item.status]}</Badge>, 'status'],
           ['روش تسویه', item.instrument_name, 'channel'],
           ['مرجع', item.reference, 'reference'],
-          ['شعبه', item.branch_id ? branches.data?.find(row => row.id === item.branch_id)?.name ?? '—' : 'شعبه مرکزی', 'branch'],
+          ['شعبه', branchName, 'branch'],
           ...(item.number ? [['شماره سند', item.number, 'reference'] as const] : []),
           ...(item.version ? [['نسخهٔ سند', toPersianDigits(String(item.version)), 'version'] as const] : []),
           ...(!canPrepare && item.evidence ? [['مدرک تخصیص', item.evidence, 'evidence'] as const] : []),
@@ -279,17 +295,17 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
             href={`/companies/${id}/journals/${item.journal_id}`}>سند حسابداری</ButtonLink>}
           {item.reversal_id && can('journals','view') && <ButtonLink variant="soft" icon={detailIcon('link')}
             href={`/companies/${id}/journals/${item.reversal_id}`}>سند برگشت</ButtonLink>}
-          {orderId && <ButtonLink variant="soft" icon={detailIcon('link')} href={`${orderPath}/${orderId}`}>سفارش مرتبط</ButtonLink>}
+          {orderId && can(item.direction === 'receipt' ? 'sales' : 'purchasing', 'view') && <ButtonLink variant="soft" icon={detailIcon('link')} href={`${orderPath}/${orderId}`}>سفارش مرتبط</ButtonLink>}
           {item.instrument_kind === 'check' && can('checks','view') && <ButtonLink variant="soft" icon={detailIcon('link')}
             href={`/companies/${id}/treasury/checks/${item.instrument_id}`}>چک مرتبط</ButtonLink>}
         </DetailActions>
       </TreasuryRecord>
       {canPrepare ? <>
-        <TextField id={prefix + '-evidence'} label="مدرک یا توضیح تخصیص" required maxLength={240}
+        <Panel><TextField id={prefix + '-evidence'} label="مدرک یا توضیح تخصیص" required maxLength={240}
           disabled={busy} value={evidence} onChange={event => {
             setEvidence(event.target.value);
             clearFieldErrors(['evidence']);
-          }} error={fieldErrors.evidence} />
+          }} error={fieldErrors.evidence} /></Panel>
         {openItems.loading ? <SkeletonRows /> : openItems.error ? <ErrorState message={errorMessage(openItems.error)}
           action={<Button onClick={openItems.reload}>تلاش مجدد</Button>} /> :
           <DocumentEntryLines id={prefix + '-allocations'} title="تخصیص به فاکتورها"
@@ -319,6 +335,8 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
             })}
           </DocumentEntryLines>}
       </> : null}
+      {canPrepare && item.status === 'draft' && !reviewDirty && !openItems.loading && !openItems.error && review.errors.allocations &&
+        <FormMessage>{review.errors.allocations}</FormMessage>}
       {item.entries.length ? <>
         {!canPrepare && item.allocations.length > 0 && <Table caption="تخصیص به فاکتورها">
           <THead><tr><TH>فاکتور</TH><TH>مبلغ تخصیص</TH>{item.currency_code && <TH>مبلغ ارزی</TH>}</tr></THead>
@@ -327,28 +345,42 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
             {item.currency_code && <TD>{row.original_amount ? formatOrderQuantity(row.original_amount) : '—'} {item.currency_code}</TD>}
           </TR>)}</tbody>
         </Table>}
+        {item.status === 'draft' && reviewDirty && <p className="text-sm text-muted" role="status">
+          برای تأیید تغییرات، ابتدا پیش‌نویس سند را به‌روزرسانی کنید.
+        </p>}
         <Table caption="ردیف‌های سند"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{item.entries.map((entry,i) => <TR key={i}><TD>{entry.account_title}</TD><TD>{entry.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{money(entry.amount_irr)}</TD></TR>)}</tbody></Table>
-        {canPost && item.status === 'draft' ? <Button busy={busy} disabled={reviewDirty} busyLabel="در حال ثبت" onClick={() => void post()}>تأیید نسخه و ثبت قطعی</Button> : null}
+        {canPost && item.status === 'draft' && <Button busy={busy} disabled={reviewDirty || reviewBlocked} className="self-start" onClick={() => setConfirm(true)}>
+          تأیید نسخه و ثبت قطعی
+        </Button>}
       </> : null}
-      {item.status==='posted'&&Number(item.advance_irr??0)>0?(item.purchase_order_id||item.sales_order_id?<AdvanceApplicationsPanel settlement={item} onUpdated={onUpdated}/>:<p className="text-sm text-muted">پیش‌پرداخت یا پیش‌دریافت بدون سفارش مرتبط ثبت شده است. برای تخصیص به فاکتور، گردش اصلاح و ثبت با سفارش مرتبط را بررسی کنید.</p>):null}
-      {item.status === 'posted' && can('settlements','create') && !reverse ? <Button variant="secondary" onClick={() => setReverse(true)}>برگشت دریافت یا پرداخت</Button> : null}
-      {reverse && !reversal ? <>
+      {item.status==='posted'&&BigInt(item.advance_irr??0)>0n?(item.purchase_order_id||item.sales_order_id?can('advance_applications','view') && can('journals','view') && <AdvanceApplicationsPanel settlement={item} onUpdated={onUpdated}/>:<p className="text-sm text-muted">پیش‌پرداخت یا پیش‌دریافت بدون سفارش مرتبط ثبت شده است. برای تخصیص به فاکتور، گردش اصلاح و ثبت با سفارش مرتبط را بررسی کنید.</p>):null}
+      {canReverse && !reverse ? <Button variant="secondary" onClick={() => setReverse(true)}>برگشت دریافت یا پرداخت</Button> : null}
+      {item.status === 'posted' && !reversibleInstrument && <p className="text-sm text-muted">
+        برگشت مستقیم برای این روش تسویه در دسترس نیست.
+      </p>}
+      {item.status === 'posted' && appliedAdvance && <p className="text-sm text-muted">
+        این سند دارای پیش‌پرداخت یا پیش‌دریافت اعمال‌شده است و امکان برگشت ندارد.
+      </p>}
+      {reverse && !reversal ? <Panel className="grid gap-3 sm:grid-cols-2">
         <TextField calendar id={prefix + '-document_date'} label="تاریخ برگشت" required value={date}
           error={fieldErrors.document_date} onChange={(e) => setDate(e.target.value)} />
         <TextField id={prefix + '-reason'} label="دلیل برگشت" required maxLength={240} value={reason}
           onChange={(e) => setReason(e.target.value)} error={fieldErrors.reason} />
-      </> : reverse && reversal ? <>
+      </Panel> : reverse && reversal ? <>
         <p>نسخهٔ {toPersianDigits(String(reversal.version))} · جمع بدهکار {money(reversal.total_debit_irr)} · جمع بستانکار {money(reversal.total_credit_irr)}</p>
         <Table caption="ردیف‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{reversal.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{money(line.amount_irr)}</TD></TR>)}</tbody></Table>
         {canPost ? <Button busy={busy} onClick={() => void postReversal()}>تأیید و ثبت برگشت</Button> : null}
       </> : null}
-      <FormMessage>{formError}</FormMessage>
+      {!confirm && <FormMessage>{formError}</FormMessage>}
+      <DialogPresence>{confirm && <ConfirmDialog open busy={busy} title="تأیید ثبت قطعی" confirmLabel="ثبت قطعی"
+        description={<><p>{item.reference} · نسخهٔ {toPersianDigits(String(item.version))}</p>
+          <p>{item.counterparty_name} · {formatDate(item.settlement_date)} · {money(item.amount_irr)}</p></>}
+        error={formError} onCancel={() => { if (!busy) { setConfirm(false); clearErrors(); } }} onConfirm={post} />}</DialogPresence>
     </div>
   );
-  if (inline) return <>
-    <PageHeader icon={<ReceiptIcon size={24} />} title={item.counterparty_name} actions={<>{actions}<Button variant="secondary" disabled={busy} onClick={onClose}>بستن</Button></>} />
+  return <>
+    <PageHeader icon={<ReceiptIcon size={24} />} title={item.direction === 'receipt' ? 'سند دریافت' : 'سند پرداخت'}
+      actions={<>{actions}{inline && onClose && <Button variant="secondary" disabled={busy} onClick={onClose}>بستن</Button>}</>} />
     {content}
   </>;
-  return <Dialog open title={item.counterparty_name} placement="end" onClose={() => { if (!busy) onClose(); }}
-    headerActions={actions}>{content}</Dialog>;
 }

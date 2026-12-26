@@ -14,6 +14,7 @@ export type Settlement = {
   instrument_kind: SettlementInstrumentKind;
   instrument_id: string;
   settlement_rate_version: number | null;
+  settlement_rate_effective_date: string | null;
   settlement_rate_source: string | null;
   instrument_name: string; amount_irr: string; currency_code?:string|null; original_amount?:string|null; settlement_rate_irr?:string|null; reference: string; status: 'unprepared' | 'draft' | 'posted' | 'reversed';
   journal_id: string | null; journal_number: string | null; version: number | null; digest: string | null;
@@ -26,7 +27,7 @@ export type SettlementDraft = {
   bank_fee_irr?: string;
   instrument_id: string; amount_irr: string; reference: string; currency_code?:string|null; original_amount?:string|null; settlement_rate_effective_date?:string|null; settlement_rate_version?:number|null; settlement_rate_irr?:string|null; settlement_rate_source?:string|null;
 };
-export type AdvanceApplication={id:string;invoice_id:string;document_date:string;amount_irr:string;evidence:string;journal:Journal;linked_cost_journals?:LinkedCostJournal[]};
+export type AdvanceApplication={id:string;invoice_reduction_irr:string|null;invoice_id:string;document_date:string;amount_irr:string;evidence:string;journal:Journal;linked_cost_journals?:LinkedCostJournal[]};
 const root = (id: string, direction: Direction) => `/api/companies/${id}/settlements/${direction}`;
 const entry = (id: string, direction: Direction, record: string) => `${root(id, direction)}/${record}`;
 
@@ -43,7 +44,7 @@ export const settlementsApi = {
   advances:(id:string,direction:Direction,record:string,signal?:AbortSignal)=>apiRequest<AdvanceApplication[]>(`${entry(id,direction,record)}/advance-applications`,{signal}),
   applyAdvance:(id:string,direction:Direction,record:string,body:{invoice_id:string;document_date:string;amount_irr:string;evidence:string},key:string)=>apiRequest<AdvanceApplication>(`${entry(id,direction,record)}/advance-applications`,{method:'POST',body,headers:{'Idempotency-Key':key}}),
   postAdvance:(id:string,direction:Direction,record:string,application:AdvanceApplication)=>apiRequest<AdvanceApplication>(`${entry(id,direction,record)}/advance-applications/${application.id}/post`,{method:'POST',body:{version:application.journal.version,digest:application.journal.digest}}),
-  get:(id:string,direction:Direction,record:string)=>apiRequest<Settlement>(entry(id,direction,record)),
+  get:(id:string,direction:Direction,record:string,signal?:AbortSignal)=>apiRequest<Settlement>(entry(id,direction,record), { signal }),
   list: (id: string, direction: Direction, signal?: AbortSignal) => apiRequest<Settlement[]>(root(id, direction), { signal }),
   create: (id: string, direction: Direction, body: SettlementDraft, key: string) =>
     apiRequest<Settlement>(root(id,direction), { method: 'POST', body, headers: { 'Idempotency-Key': key } }),

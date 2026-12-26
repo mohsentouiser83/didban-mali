@@ -24,8 +24,8 @@ export function CashOperationReversals({ record, onUpdated }: { record: Treasury
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<DocumentReversal | null>(null);
   const reversals = useResource(`cash-reversals:${id}:${record.id}`, (signal) => treasuryDocumentsApi.reversals(id, record.id, signal));
-  const prepare = record.status === 'posted' && can('treasury','create') && can('journals','create');
-  const post = record.status === 'posted' && can('treasury','approve') && can('journals','approve') && can('journals','post');
+  const prepare = record.status === 'posted' && can('treasury_documents','create') && can('journals','create');
+  const post = record.status === 'posted' && can('treasury_documents','approve') && can('journals','approve') && can('journals','post');
 
   return <Panel className="grid gap-3">
     <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>برگشت عملیات</PanelTitle>
@@ -45,14 +45,21 @@ export function CashOperationReversals({ record, onUpdated }: { record: Treasury
 
 function ReversalPrepare({ record, onClose, onSaved }: { record: TreasuryDocument; onClose: () => void; onSaved: (row: DocumentReversal) => void }) {
   const { company: { company_id: id } } = useCompany();
-  const [date, setDate] = useState(journalDateInput);
+  const [date, setDate] = useState(() => journalDateInput(record.document_date));
   const [reason, setReason] = useState('');
   const key = useTradeDraftRequestKey();
   const { busy, reject, fieldErrors, formError, submit } = useFormSubmit('cash-reversal');
   const toast = useToast();
   async function save() {
     const iso = journalDateToIso(date);
-    if (!iso || !reason.trim()) { reject({ ...(!iso ? { document_date: 'تاریخ معتبر وارد کنید.' } : {}), ...(!reason.trim() ? { reason: 'علت برگشت را وارد کنید.' } : {}) }); return; }
+    const invalidDate = !iso || iso < record.document_date;
+    if (invalidDate || !reason.trim()) {
+      reject({
+        ...(invalidDate ? { document_date: 'تاریخ برگشت باید در تاریخ سند یا پس از آن باشد.' } : {}),
+        ...(!reason.trim() ? { reason: 'علت برگشت را وارد کنید.' } : {}),
+      });
+      return;
+    }
     const body = { document_date: iso, reason: reason.trim() };
     const result = await submit(() => treasuryDocumentsApi.prepareReversal(id, record.id, body, key(body)));
     if (result) { toast.success('پیش‌نویس برگشت آماده شد.'); onSaved(result); }

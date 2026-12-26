@@ -16,6 +16,7 @@ import { useReportDate } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
 import { liquidityApi } from '@/lib/api/liquidity';
 import { errorMessage } from '@/lib/api/messages';
+import { tehranIsoToday } from '@/lib/journal-format';
 import { formatDate } from '@/lib/format';
 import { Coverage, liquidityModules, money } from './liquidity-shared';
 
@@ -23,7 +24,8 @@ export function ForecastActualsView({snapshot,cutoff}:{snapshot:string;cutoff:st
   const {company:{company_id:id},can}=useCompany();
   const iso = useReportDate('through');
   const permitted=liquidityModules.every(module=>can(module,'view'));
-  const ready=!!iso&&(!cutoff||iso>cutoff);
+  const ready = Boolean(iso && iso <= tehranIsoToday() && (!cutoff ||
+    (iso > cutoff && Date.parse(iso) - Date.parse(cutoff) <= 30 * 86400000)));
   const comparison=useResource(permitted&&ready?`forecast-actuals:${id}:${snapshot}:${iso}`:null,signal=>liquidityApi.actuals(id,snapshot,iso!,signal));
   return <>
     <PageHeader icon={<ChartLineIcon size={24}/>} title="مقایسه پیش‌بینی ذخیره‌شده با عملکرد"/>
@@ -31,7 +33,7 @@ export function ForecastActualsView({snapshot,cutoff}:{snapshot:string;cutoff:st
         <DetailField label="شناسه پیش‌بینی" icon={detailIcon('reference')}><bdi className="font-mono text-xs">{snapshot}</bdi></DetailField>
         {cutoff&&<DetailField label="تاریخ مبنا" icon={detailIcon('date')}>{formatDate(cutoff)}</DetailField>}
       </dl>
-      {!ready&&iso&&<p className="text-sm text-muted">برای مشاهده عملکرد، یک روز سپری‌شده پس از تاریخ مبنا را انتخاب کنید.</p>}
+      {!ready&&iso&&<p className="text-sm text-muted">برای مشاهده عملکرد، یکی از روزهای سپری‌شده در دورهٔ ۳۰ روزهٔ پیش‌بینی را انتخاب کنید.</p>}
     </Panel>
     {!permitted?<ErrorState message="دسترسی لازم برای مقایسه پیش‌بینی وجود ندارد."/>:comparison.loading?<SkeletonRows/>:comparison.error?<ErrorState message={errorMessage(comparison.error)} action={<Button onClick={comparison.reload}>تلاش مجدد</Button>}/>:comparison.data&&<Panel className="grid gap-3">
       <PanelTitle>عملکرد روزانه نسبت به پیش‌بینی ثابت</PanelTitle>

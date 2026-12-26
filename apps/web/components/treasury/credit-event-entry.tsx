@@ -1,8 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { detailIcon } from '@/components/ui/detail';
 import { FormMessage, TextField, TextAreaField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { AmountField } from '@/components/ui/amount-field';
@@ -15,16 +14,17 @@ import { chartApi } from '@/lib/api/chart';
 import type { InstallmentRecord, InstallmentAmounts } from '@/lib/api/credit-instruments';
 import { treasuryDocumentsApi, type CheckEventKind, type CommitmentEventKind, type DocumentInput, type TreasuryDocument } from '@/lib/api/treasury-documents';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
+import { errorMessage } from '@/lib/api/messages';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { treasuryDocumentLabels } from './cash-operation-types';
 import { wholeRial, useCreditReferences } from './credit-controls';
-import { DocumentEntryLayout } from '@/components/ui/document-entry';
+import { TreasuryEntry } from './treasury-entry';
 import { TreasurySummary } from './treasury-summary';
 
 const componentLabels = { principal_irr:'اصل', interest_irr:'سود', penalty_irr:'جریمه' };
 type Component = keyof InstallmentAmounts;
 
-export function CreditEventDialog({ kind, scope, branch, amount, bankId, installment, onClose, onCreated, earliestDate, principalCode }: {
+export function CreditEventEntry({ kind, scope, branch, amount, bankId, installment, onClose, onCreated, earliestDate, principalCode }: {
   kind: CheckEventKind | CommitmentEventKind; scope: string; branch: string | null; amount: string;
   bankId?: string; installment?: InstallmentRecord; onClose: () => void; onCreated: (record: TreasuryDocument) => void;
   earliestDate: string;
@@ -55,14 +55,14 @@ export function CreditEventDialog({ kind, scope, branch, amount, bankId, install
   async function save() {
     const iso=journalDateToIso(date), errors:Record<string,string>={};
     if(!iso || iso < earliestDate)errors.document_date='تاریخ عملیات باید در تاریخ سند مبنا یا پس از آن باشد.';
-    if(checkEvent&&!bank)errors.instrument_id='حساب بانکی را انتخاب کنید.';
+    if(checkEvent&&(!bank||!refs.bankOptions.some(row => row.value === bank)))errors.instrument_id='حساب بانکی را انتخاب کنید.';
     if(installment){
       for(const field of Object.keys(componentLabels) as Component[]){
         if(!wholeRial(parts[field])||BigInt(parts[field])>BigInt(installment.remaining[field]))errors[field]='مبلغ را در محدوده مانده قسط وارد کنید.';
       }
       if(validParts && (!wholeRial(total) || total==='0'))errors.principal_irr='جمع پرداخت باید مثبت و حداکثر ۲۴ رقم باشد.';
-      if(wholeRial(parts.interest_irr)&&BigInt(parts.interest_irr)>0n&&!interestAccount)errors.interest_account_id='حساب سود را انتخاب کنید.';
-      if(wholeRial(parts.penalty_irr)&&BigInt(parts.penalty_irr)>0n&&!penaltyAccount)errors.penalty_account_id='حساب جریمه را انتخاب کنید.';
+      if(wholeRial(parts.interest_irr)&&BigInt(parts.interest_irr)>0n&&!accounts.some(row => row.value === interestAccount))errors.interest_account_id='حساب سود را انتخاب کنید.';
+      if(wholeRial(parts.penalty_irr)&&BigInt(parts.penalty_irr)>0n&&!accounts.some(row => row.value === penaltyAccount))errors.penalty_account_id='حساب جریمه را انتخاب کنید.';
     }
     if(!reference.trim())errors.reference='مرجع عملیات را وارد کنید.';
     if(!evidence.trim())errors.evidence='مدرک عملیات را وارد کنید.';
@@ -72,8 +72,8 @@ export function CreditEventDialog({ kind, scope, branch, amount, bankId, install
     const row=await submit(()=>treasuryDocumentsApi.create(id,body,key(body)));
     if(row){toast.success('عملیات ثبت اولیه شد.');onCreated(row);}
   }
-  return <Dialog open placement="end" title={treasuryDocumentLabels[kind]} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت اولیه</Button>}>
-    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ عملیات"
+  return <TreasuryEntry id="credit-event" title={treasuryDocumentLabels[kind]} icon={detailIcon("receipt")}
+    busy={busy} onClose={onClose} save={save} summaryLabel="خلاصهٔ عملیات"
       summary={<TreasurySummary label="مبلغ عملیات" amount={wholeRial(total) ? total : null} />}>
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       <TextField id="credit-event-document_date" label="تاریخ عملیات (شمسی)" calendar required ltr value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
@@ -85,8 +85,8 @@ export function CreditEventDialog({ kind, scope, branch, amount, bankId, install
       </>}
       <TextField id="credit-event-reference" label="مرجع عملیات" required maxLength={120} value={reference} onChange={(event)=>setReference(event.target.value)} error={fieldErrors.reference}/>
       <div className="col-span-full"><TextAreaField id="credit-event-evidence" label="مدرک عملیات" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/></div>
-      <FormMessage>{formError}</FormMessage>
+      {Boolean(chart.error || refs.banks.error) && <FormMessage>{errorMessage(chart.error || refs.banks.error)}</FormMessage>}
+      <FormMessage>{fieldErrors.amount_irr || formError}</FormMessage>
     </div>
-    </DocumentEntryLayout>
-  </Dialog>;
+  </TreasuryEntry>;
 }

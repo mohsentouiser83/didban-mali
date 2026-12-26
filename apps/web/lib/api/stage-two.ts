@@ -9,7 +9,7 @@ export type StockDocument = Position & {
   document_date: string; source_document_id: string; source_line_id: string;
   journal_id: string | null; quantity: string; value_irr: string; ownership: string;
 };
-export type OpenItem = { invoice_id: string; order_id: string | null; counterparty_id: string; counterparty_name: string; invoice_reference: string; invoice_date: string; due_date: string | null; amount_irr: string; settled_irr: string; credited_irr: string; open_irr: string; currency_code: string | null; open_original_amount: string | null; carrying_rate_irr: string | null; days_overdue: number | null; aging_bucket: string };
+export type OpenItem = { invoice_id: string; order_id: string | null; branch_id: string | null; counterparty_id: string; counterparty_name: string; invoice_reference: string; invoice_date: string; due_date: string | null; amount_irr: string; settled_irr: string; credited_irr: string; open_irr: string; currency_code: string | null; open_original_amount: string | null; carrying_rate_irr: string | null; days_overdue: number | null; aging_bucket: string };
 
 export const stageTwoApi = {
   stockDocuments: (id: string, query: URLSearchParams, signal?: AbortSignal) =>

@@ -158,6 +158,7 @@ class OpenItemOut(BaseModel):
 
     invoice_id: uuid.UUID
     order_id: uuid.UUID | None
+    branch_id: uuid.UUID | None
     counterparty_id: uuid.UUID
     counterparty_name: str
     invoice_reference: str

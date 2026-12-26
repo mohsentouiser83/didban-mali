@@ -1,11 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { DocumentEntryLayout } from '@/components/ui/document-entry';
+import { CashOutIcon } from '@solar-icons/react/line-duotone/cash-out';
+import { TreasuryEntry } from './treasury-entry';
 import { TreasurySummary } from './treasury-summary';
 import { AmountField } from '@/components/ui/amount-field';
-import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { useToast } from '@/components/ui/toast';
@@ -20,7 +19,7 @@ import { treasuryDocumentsApi, type DocumentInput, type TreasuryDocument } from 
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { operationLabels } from './cash-operation-types';
 
-export function CashOperationCreateDialog({ onClose, onCreated }: {
+export function CashCountEntry({ onClose, onCreated }: {
   onClose: () => void; onCreated: (record: TreasuryDocument) => void;
 }) {
   const { company: { company_id: id }, can, access } = useCompany();
@@ -46,6 +45,7 @@ export function CashOperationCreateDialog({ onClose, onCreated }: {
     const errors: Record<string, string> = {};
     if (!iso) errors.document_date = 'تاریخ معتبر وارد کنید.';
     if (branchRequired && !branch) errors.branch_id = 'شعبه را انتخاب کنید.';
+    else if (branch && !branches.data?.some(row => row.id === branch && row.is_active)) errors.branch_id = 'شعبهٔ فعال را انتخاب کنید.';
     if (!scopeOptions.some((row) => row.id === scope)) errors.scope_id = 'صندوق را انتخاب کنید.';
     if (!/^\d{1,24}$/.test(amount)) errors.amount_irr = 'مبلغ صحیح به ریال وارد کنید.';
     if (!reference.trim()) errors.reference = 'مرجع عملیات را وارد کنید.';
@@ -59,14 +59,13 @@ export function CashOperationCreateDialog({ onClose, onCreated }: {
     if (result) { toast.success('عملیات ثبت شد.'); onCreated(result); }
   }
 
-  return <Dialog open placement="end" title={`ثبت ${operationLabels.cash_count}`} onClose={() => { if (!busy) onClose(); }}
-    footer={<><Button variant="cancel" disabled={busy} onClick={onClose}>انصراف</Button><Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button></>}>
-    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ شمارش"
+  return <TreasuryEntry id="cash-count-form" title={`ثبت ${operationLabels.cash_count}`} icon={<CashOutIcon size={24} />}
+    busy={busy} disabled={loading || Boolean(loadError)} onClose={onClose} save={save} summaryLabel="خلاصهٔ شمارش"
       summary={<TreasurySummary label="مبلغ شمارش‌شده" amount={/^\d{1,24}$/.test(amount) ? amount : null} />}>
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       <TextField id="cash-op-document_date" label="تاریخ (شمسی)" calendar ltr required value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
       {can('branches','view') && <SelectField id="cash-op-branch_id" label="شعبه" required={branchRequired} value={branch}
-        options={[{ value: '', label: branchRequired ? 'انتخاب شعبه' : 'شعبه مرکزی' }, ...(branches.data ?? []).filter((row) => row.is_active && (!branchRequired || access.branch_ids.includes(row.id))).map((row) => ({ value: row.id, label: row.name }))]}
+        placeholder="انتخاب شعبه" options={[...(!branchRequired ? [{ value: '', label: 'شعبه مرکزی' }] : []), ...(branches.data ?? []).filter((row) => row.is_active && (!branchRequired || access.branch_ids.includes(row.id))).map((row) => ({ value: row.id, label: row.name }))]}
         onChange={(event) => { setBranch(event.target.value); setScope(''); }} error={fieldErrors.branch_id} />}
       <SelectField id="cash-op-scope_id" label="صندوق" required placeholder="انتخاب" value={scope}
         options={scopeOptions.map(row => ({ value: row.id, label: row.name }))}
@@ -78,6 +77,5 @@ export function CashOperationCreateDialog({ onClose, onCreated }: {
       {Boolean(loadError) && <FormMessage>{errorMessage(loadError)}</FormMessage>}
       <FormMessage>{formError}</FormMessage>
     </div>
-    </DocumentEntryLayout>
-  </Dialog>;
+  </TreasuryEntry>;
 }

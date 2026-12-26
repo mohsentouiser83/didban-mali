@@ -19,9 +19,8 @@ import { useCompany } from '@/components/workspace/company-access-provider';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
-import { CashOperationCreateDialog } from './cash-operation-create-dialog';
+import { CashCountEntry } from './cash-count-entry';
 import { documentStatusLabels, operationLabels } from './cash-operation-types';
-import { DialogPresence } from '@/components/ui/dialog';
 
 export function CashOperationsView() {
   const { company: { company_id: id }, can } = useCompany();
@@ -29,10 +28,12 @@ export function CashOperationsView() {
   const [creating, setCreating] = useState(false);
   const { allowed, list } = useCashCounts();
   const base = `/companies/${id}/treasury/operations`;
-  const canCreate = can('treasury', 'create');
+  const canCreate = can('treasury_documents', 'create');
   const title = operationLabels.cash_count;
   if (!allowed) return <ErrorState message="مجوز مشاهدهٔ شمارش صندوق را ندارید." />;
 
+  if (canCreate && creating) return <CashCountEntry onClose={() => setCreating(false)}
+    onCreated={row => { setCreating(false); router.push(`${base}/${row.id}`); }} />;
   return <>
     <PageHeader inlineActions title={title} icon={<CashRegisterIcon size={24} />} actions={
       canCreate && <Button icon={<PlusIcon size={18} />} onClick={() => setCreating(true)}>ثبت شمارش صندوق</Button>
@@ -68,10 +69,6 @@ export function CashOperationsView() {
           })}</tbody>
         </Table>}
     </Panel>
-    <DialogPresence>
-      {canCreate && creating && <CashOperationCreateDialog
-        onClose={() => setCreating(false)} onCreated={row => router.push(`${base}/${row.id}`)} />}
-    </DialogPresence>
   </>;
 }
 

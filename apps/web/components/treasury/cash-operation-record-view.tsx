@@ -25,6 +25,7 @@ import { treasuryDocumentsApi, type TreasuryDocument } from '@/lib/api/treasury-
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { adjustmentAccounts, documentStatusLabels, operationLabels, treasuryDocumentLabels } from './cash-operation-types';
+import { useTreasuryBranchName } from './credit-controls';
 import { DocumentEntries } from './document-entries';
 import { TreasuryRecord } from './treasury-summary';
 import { CashOperationReversals } from './cash-operation-reversals';
@@ -46,7 +47,7 @@ export function CashOperationRecordView({ documentId }: { documentId: string }) 
         {isCashOperation ? <DocumentSummary record={document} /> : isChannel ? <ChannelEventSummary record={document} /> : <EventSummary record={document} />}
         {document.payload.transfer_id && can('treasury_transfers', 'view') && <ButtonLink className="self-start" variant="soft" icon={detailIcon('link')}
           href={`/companies/${id}/treasury/transfers/${document.payload.transfer_id}`}>انتقال مرتبط</ButtonLink>}
-        {relatedHref && !isCashOperation && (!isChannel || can('payment_channels', 'view')) && (!isCheck || can('checks', 'view')) ? <ButtonLink className="self-start" variant="soft" icon={detailIcon('link')} href={relatedHref}>{isCheck ? 'چک مرتبط' : isChannel ? 'کانال مرتبط' : 'تعهد مرتبط'}</ButtonLink> : null}
+        {relatedHref && !isCashOperation && (!isChannel || can('payment_channels', 'view')) && (!isCheck || can('checks', 'view')) && (isChannel || isCheck || can('treasury_commitments', 'view')) ? <ButtonLink className="self-start" variant="soft" icon={detailIcon('link')} href={relatedHref}>{isCheck ? 'چک مرتبط' : isChannel ? 'کانال مرتبط' : 'تعهد مرتبط'}</ButtonLink> : null}
         {can('journals','view') && document.status !== 'balanced' && <PostingPanel key={`${document.id}:${document.journal_version}`} record={document} onUpdated={resource.setData} />}
         {can('journals','view') && (document.status === 'posted' || document.status === 'reversed') &&
           <CashOperationReversals record={document} onUpdated={resource.reload} />}
@@ -56,10 +57,10 @@ export function CashOperationRecordView({ documentId }: { documentId: string }) 
 
 function ChannelEventSummary({ record }: { record: TreasuryDocument }) {
   const { company: { company_id: id }, can } = useCompany();
-  const channels = useResource(`payment-channels:${id}`, (signal) => paymentChannelsApi.list(id, signal));
+  const channels = useResource(can('payment_channels', 'view') ? `payment-channels:${id}` : null, (signal) => paymentChannelsApi.list(id, signal));
   const banks = useResource(can('bank_accounts','view') ? `treasury-banks:${id}` : null,
     (signal) => masterApi.list(id,'bank_account', signal));
-  const receipts = useResource(record.payload.allocations && can('journals','view') ? `channel-receipts:${id}:${record.scope_id}` : null,
+  const receipts = useResource(record.payload.allocations && can('payment_channels','view') && can('journals','view') ? `channel-receipts:${id}:${record.scope_id}` : null,
     (signal) => paymentChannelsApi.receipts(id, record.scope_id, signal));
   const allocations = Object.entries(record.payload.allocations ?? {});
   return <TreasuryRecord label={record.kind === 'channel_payout' ? 'واریز خالص' : 'مبلغ'} amount={record.payload.amount_irr}
@@ -67,7 +68,7 @@ function ChannelEventSummary({ record }: { record: TreasuryDocument }) {
       ...(record.payload.fee_irr != null ? [['کارمزد', formatOrderAmount(record.payload.fee_irr)] as const] : []),
       ...(allocations.length ? [['جمع تخصیص رسید', formatOrderAmount(allocations.reduce((sum, [, amount]) => sum + BigInt(amount), 0n).toString())] as const] : []),
     ]} fields={[
-      ...operationFields(record),
+      ...useOperationFields(record),
       ['کانال دریافت', channels.data?.find(row => row.id === record.scope_id)?.name ?? '—', 'channel'],
       ...(record.payload.instrument_id ? [['حساب بانکی', banks.data?.find(row => row.id === record.payload.instrument_id)?.name ?? '—', 'account'] as const] : []),
     ]}>
@@ -81,9 +82,11 @@ function ChannelEventSummary({ record }: { record: TreasuryDocument }) {
   </TreasuryRecord>;
 }
 
-function operationFields(record: TreasuryDocument): DetailValue[] {
+function useOperationFields(record: TreasuryDocument): DetailValue[] {
+  const branchName = useTreasuryBranchName(record.branch_id);
   return [
     ['تاریخ سند', formatDate(record.document_date), 'date'],
+    ['شعبه', branchName, 'branch'],
     ['مرجع', record.payload.transfer_id ? record.evidence : record.reference, 'reference'],
     ['وضعیت', <Badge key="status" tone={record.status === 'posted' || record.status === 'balanced' ? 'success' : record.status === 'draft' ? 'warning' : 'neutral'}>{documentStatusLabels[record.status]}</Badge>, 'status'],
     ...(record.number ? [['شماره سند', record.number, 'reference'] as const] : []),
@@ -94,7 +97,7 @@ function operationFields(record: TreasuryDocument): DetailValue[] {
 function EventSummary({ record }: { record: TreasuryDocument }) {
   const { company: { company_id: id }, can } = useCompany();
   const checkEvent = record.kind.startsWith('check_');
-  const source = useResource<TreasuryCheck | Commitment>(`credit-source:${id}:${record.scope_id}`, (signal) => checkEvent
+  const source = useResource<TreasuryCheck | Commitment>(can(checkEvent ? 'checks' : 'treasury_commitments', 'view') ? `credit-source:${id}:${record.scope_id}` : null, (signal) => checkEvent
     ? creditInstrumentsApi.check(id, record.scope_id, signal) : creditInstrumentsApi.commitment(id, record.scope_id, signal));
   const banks = useResource(can('bank_accounts','view') ? `treasury-banks:${id}` : null,
     (signal) => masterApi.list(id,'bank_account',signal));
@@ -109,7 +112,7 @@ function EventSummary({ record }: { record: TreasuryDocument }) {
       ['جریمه', formatOrderAmount(record.payload.penalty_irr ?? '0'), 'amount'],
     ] as const : []),
   ];
-  return <TreasuryRecord label="مبلغ عملیات" amount={record.payload.amount_irr} fields={[...operationFields(record), ...values]} />;
+  return <TreasuryRecord label="مبلغ عملیات" amount={record.payload.amount_irr} fields={[...useOperationFields(record), ...values]} />;
 }
 
 function DocumentSummary({ record }: { record: TreasuryDocument }) {
@@ -127,7 +130,7 @@ function DocumentSummary({ record }: { record: TreasuryDocument }) {
       ['ماندهٔ دفتر', money(record.payload.book_irr)],
       ['اختلاف شمارش و دفتر', money(record.payload.difference_irr)],
     ] : []} fields={[
-      ...operationFields(record),
+      ...useOperationFields(record),
       [kind === 'employee' ? 'مسئول تنخواه' : count ? 'صندوق' : 'حساب', scopes.data?.find(row => row.id === record.scope_id)?.name ?? '—', 'person'],
       ...(instrumentKind ? [['بانک یا صندوق', instruments.data?.find(row => row.id === record.payload.instrument_id)?.name ?? '—', 'account'] as const] : []),
     ]}>
@@ -145,14 +148,14 @@ function PostingPanel({ record, onUpdated }: { record: TreasuryDocument; onUpdat
   const count = record.kind === 'cash_count';
   const difference = record.payload.difference_irr;
   const retired = record.kind.startsWith('petty_') || (record.kind === 'bank_fee' && !record.payload.transfer_id);
-  const canPrepare = !retired && (record.status === 'recorded' || record.status === 'draft') && can('treasury','create') && can('journals','create') && (!count || difference != null);
+  const canPrepare = !retired && (record.status === 'recorded' || record.status === 'draft') && can('treasury_documents','create') && can('journals','create') && (!count || (difference != null && difference !== '0' && can('chart_of_accounts', 'view')));
   const accounts = useResource(count && canPrepare && can('chart_of_accounts','view') ? `treasury-chart:${id}` : null, (signal) => chartApi.accounts(id, { signal }));
   const adjustment = adjustmentAccounts(accounts.data ?? [], difference?.startsWith('-') ? 'debit' : 'credit');
   const canPost = !retired && record.status === 'draft' && record.journal_version != null && record.journal_digest != null &&
-    can('treasury','approve') && can('journals','approve') && can('journals','post');
+    can('treasury_documents','approve') && can('journals','approve') && can('journals','post');
 
   async function prepare() {
-    if (count && !account) { reject({ counter_account_id: 'حساب تعدیل را انتخاب کنید.' }); return; }
+    if (count && !adjustment.some(row => row.id === account)) { reject({ counter_account_id: 'حساب تعدیل را انتخاب کنید.' }); return; }
     const result = await submit(() => treasuryDocumentsApi.prepare(id, record.id, {
       version: record.journal_version, ...(count ? { counter_account_id: account } : {}),
     }));

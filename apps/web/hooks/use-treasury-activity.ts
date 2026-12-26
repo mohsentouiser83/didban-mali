@@ -13,7 +13,7 @@ const labels = {
 
 function useAccountActivity(kind: ActivityInstrument, query: URLSearchParams) {
   const { company: { company_id: id }, can } = useCompany();
-  const allowed = can(masterDataKind[kind].module, 'view');
+  const allowed = can('cash_activity', 'view') && can(masterDataKind[kind].module, 'view');
   const report = useResource(allowed ? `treasury-activity:${id}:${kind}:${query}` : null, async signal => {
     const [accounts, activity] = await Promise.all([
       masterApi.list(id, kind, signal),

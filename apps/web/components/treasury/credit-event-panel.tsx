@@ -15,8 +15,8 @@ import { formatOrderAmount } from '@/lib/trade-orders';
 import { documentStatusLabels, treasuryDocumentLabels } from './cash-operation-types';
 
 export function useCreditEvents(scope: string) {
-  const { company: { company_id: id } } = useCompany();
-  return useResource(`credit-events:${id}:${scope}`, (signal)=>treasuryDocumentsApi.forScope(id,scope,signal));
+  const { company: { company_id: id }, can } = useCompany();
+  return useResource(can('treasury_documents', 'view') ? `credit-events:${id}:${scope}` : null, (signal)=>treasuryDocumentsApi.forScope(id,scope,signal));
 }
 
 export function CreditEventPanel({ scope }: { scope: string }) {

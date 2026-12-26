@@ -18912,6 +18912,18 @@
             "title": "Amount Irr",
             "type": "string"
           },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
           "carrying_rate_irr": {
             "anyOf": [
               {
@@ -19030,6 +19042,7 @@
         "required": [
           "invoice_id",
           "order_id",
+          "branch_id",
           "counterparty_id",
           "counterparty_name",
           "invoice_reference",
@@ -19059,6 +19072,18 @@
             "title": "Amount Irr",
             "type": "string"
           },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
           "carrying_rate_irr": {
             "anyOf": [
               {
@@ -19177,6 +19202,7 @@
         "required": [
           "invoice_id",
           "order_id",
+          "branch_id",
           "counterparty_id",
           "counterparty_name",
           "invoice_reference",

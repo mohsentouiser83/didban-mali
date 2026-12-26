@@ -22,10 +22,9 @@ import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount } from '@/lib/trade-orders';
-import { commitmentLabels, CommitmentCreateDialog } from './commitment-create-dialog';
+import { commitmentLabels, CommitmentEntry } from './commitment-entry';
 import { useCreditReferences } from './credit-controls';
 import { TreasuryRegisterNavigation } from './treasury-register-navigation';
-import { DialogPresence } from '@/components/ui/dialog';
 
 const statusLabels:Record<CommitmentStatus,string>={registered:'ثبت اولیه',active:'فعال',settled:'تسویه‌شده',released:'آزاد‌شده'};
 export function CommitmentBadge({status}:{status:CommitmentStatus}){return <Badge tone={status==='active'?'primary':status==='settled'||status==='released'?'success':'neutral'}>{statusLabels[status]}</Badge>;}
@@ -38,8 +37,11 @@ export function CommitmentsView(){
   const result=useResource(!due||date?`commitments:${id}:${query}`:null,(signal)=>creditInstrumentsApi.commitments(id,query,signal));
   const refs=useCreditReferences('');
   const base=`/companies/${id}/treasury`;
+  const canCreate = can('treasury_commitments', 'create') && can('counterparties', 'view');
+  if (creating && canCreate) return <CommitmentEntry kind={creating} onClose={() => setCreating(null)}
+    onCreated={row => { setCreating(null); router.push(`${base}/commitments/${row.id}`); }} />;
   return <>
-    <PageHeader title="تسهیلات و ضمانت‌نامه‌ها" icon={<BankIcon size={24}/>} actions={<>{can('treasury','create')&&<>{Object.entries(commitmentLabels).map(([kind,label])=><Button key={kind} icon={<PlusIcon size={18}/>} onClick={()=>setCreating(kind as CommitmentKind)}>ثبت {label}</Button>)}</>}</>}/>
+    <PageHeader title="تسهیلات و ضمانت‌نامه‌ها" icon={<BankIcon size={24}/>} actions={<>{canCreate&&<>{Object.entries(commitmentLabels).filter(([kind]) => kind !== 'loan' || can('bank_accounts', 'view')).map(([kind,label])=><Button key={kind} icon={<PlusIcon size={18}/>} onClick={()=>setCreating(kind as CommitmentKind)}>ثبت {label}</Button>)}</>}</>}/>
     <TreasuryRegisterNavigation current="commitments" />
     <Panel className="grid gap-4">
       <Table stickyFirstColumn caption="تسهیلات و ضمانت‌نامه‌ها"
@@ -54,6 +56,5 @@ export function CommitmentsView(){
       }} emptyContent={result.loading ? <SkeletonRows/> : result.error ? <ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/> : <EmptyState icon={<BankIcon size={40}/>} title={kind || due ? 'تعهدی مطابق فیلتر یافت نشد' : 'تعهدی ثبت نشده است'}/>}><THead><tr><TH>مرجع</TH><TH>نوع</TH><TH>طرف حساب</TH><TH type="date">سررسید</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead><tbody>{(result.data??[]).slice(0,50).map(row=><TR key={row.id} statistics={{ groups: [row.status], amountIrr: row.amount_irr }} detail={`${base}/commitments/${row.id}`}><TD><TableDataLink href={`${base}/commitments/${row.id}`}>{row.reference}</TableDataLink></TD><TD>{commitmentLabels[row.kind]}</TD><TD>{refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'}</TD><TD>{formatDate(row.maturity_date)}</TD><TD className="whitespace-nowrap">{formatOrderAmount(row.amount_irr)}</TD><TD value={statusLabels[row.status]}><CommitmentBadge status={row.status}/></TD></TR>)}</tbody></Table>
       {(page>0||(result.data?.length??0)>50)&&<nav className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={(result.data?.length??0)<=50} onClick={()=>setPage(page+1)}>بعدی</Button></nav>}
     </Panel>
-    <DialogPresence>{creating&&<CommitmentCreateDialog kind={creating} onClose={()=>setCreating(null)} onCreated={(row)=>router.push(`${base}/commitments/${row.id}`)}/>}</DialogPresence>
   </>;
 }

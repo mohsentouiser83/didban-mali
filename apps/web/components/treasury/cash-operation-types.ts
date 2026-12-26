@@ -19,7 +19,7 @@ export const documentStatusLabels: Record<TreasuryDocumentStatus, string> = {
 export function adjustmentAccounts(accounts: ChartAccount[], side: 'debit' | 'credit') {
   return accounts.filter((account) => account.is_active && account.level === 'subsidiary' &&
     (account.normal_balance === side || account.normal_balance === 'either') && !account.code.startsWith('9') &&
-    [account.detail1, account.detail2].every((detail) => !detail || (!detail.required && detail.type === 'counterparty')));
+    [account.detail1, account.detail2].every((detail) => !detail || (!detail.required && !['cash_box', 'bank_account', 'employee'].includes(detail.type))));
 }
 
 export const treasuryDocumentLabels: Record<TreasuryDocument['kind'], string> = {

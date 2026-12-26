@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { DocumentEntryLayout, DocumentEntryLines } from '@/components/ui/document-entry';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { DocumentEntryLines } from '@/components/ui/document-entry';
+import { TreasuryEntry } from './treasury-entry';
 import { TreasurySummary } from './treasury-summary';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
 import { AmountField } from '@/components/ui/amount-field';
 import { FormMessage, TextField, TextAreaField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
@@ -20,7 +21,7 @@ import { positiveRial, wholeRial, useCreditReferences } from './credit-controls'
 
 export const commitmentLabels: Record<CommitmentKind,string>={loan:'تسهیلات',guarantee_given:'ضمانت‌نامه صادر‌شده',guarantee_received:'ضمانت‌نامه دریافتی'};
 type Row = InstallmentInput & {key:number};
-export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:CommitmentKind;onClose:()=>void;onCreated:(record:Commitment)=>void}){
+export function CommitmentEntry({kind,onClose,onCreated}:{kind:CommitmentKind;onClose:()=>void;onCreated:(record:Commitment)=>void}){
   const {company:{company_id:id}}=useCompany();
   const [branch,setBranch]=useState(''),[party,setParty]=useState(''),[bank,setBank]=useState('');
   const [loanClass,setLoanClass]=useState<LoanClass>('short_term'),[date,setDate]=useState(journalDateInput),[maturity,setMaturity]=useState(journalDateInput);
@@ -47,7 +48,7 @@ export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:Commitment
     }));
     if(loan){
       if(!refs.bankOptions.some(option => option.value === bank))errors.bank_account_id='حساب بانکی را انتخاب کنید.';
-      if(!principalTotal||!positiveRial(amount)||BigInt(principalTotal)!==BigInt(amount))errors.installments='جمع اصل اقساط باید برابر مبلغ تسهیلات باشد.';
+      if(!rows.length||!principalTotal||!positiveRial(amount)||BigInt(principalTotal)!==BigInt(amount))errors.installments='جمع اصل اقساط باید برابر مبلغ تسهیلات باشد.';
       installments.forEach((row, index) => {
         const field = `installments.${index}`;
         if (!row.due_date || !iso || !end || row.due_date < iso || row.due_date > end) {
@@ -67,24 +68,9 @@ export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:Commitment
     const row=await submit(()=>creditInstrumentsApi.registerCommitment(id,body,key(body)));
     if(row){toast.success('تعهد ثبت شد.');onCreated(row);}
   }
-  return <Dialog open size="lg" placement="end" title={`ثبت ${commitmentLabels[kind]}`} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت اولیه</Button>}>
-    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ تعهد" summary={<TreasurySummary
-      label={loan ? 'اصل تسهیلات' : 'مبلغ ضمانت‌نامه'} amount={positiveRial(amount) ? amount : null}
-      details={loan ? [['جمع اصل اقساط', principalTotal === null ? 'نامشخص' : formatOrderAmount(principalTotal)]] : []} />}>
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-        <SelectField id="commitment-branch_id" label="شعبه" required={refs.branchRequired} value={branch} options={refs.branchOptions} onChange={(event)=>{setBranch(event.target.value);setParty('');setBank('');}} error={fieldErrors.branch_id}/>
-        <SelectField id="commitment-counterparty_id" label="طرف حساب" required placeholder="انتخاب" value={party} options={refs.partyOptions} onChange={(event)=>setParty(event.target.value)} error={fieldErrors.counterparty_id}/>
-        <TextField id="commitment-document_date" label="تاریخ قرارداد (شمسی)" calendar ltr required value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
-        <TextField id="commitment-maturity_date" label="سررسید (شمسی)" calendar ltr required value={maturity} onChange={(event)=>setMaturity(event.target.value)} error={fieldErrors.maturity_date}/>
-        <AmountField id="commitment-amount_irr" label={loan?'اصل تسهیلات (ریال)':'مبلغ ضمانت‌نامه (ریال)'} required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>
-        <TextField id="commitment-reference" label="مرجع قرارداد" required maxLength={120} value={reference} onChange={(event)=>setReference(event.target.value)} error={fieldErrors.reference}/>
-        {loan&&<>
-          <SelectField id="commitment-bank_account_id" label="حساب بانکی" required placeholder="انتخاب" value={bank} options={refs.bankOptions} onChange={(event)=>setBank(event.target.value)} error={fieldErrors.bank_account_id}/>
-          <SelectField id="commitment-loan_class" label="طبقه‌بندی تسهیلات" required value={loanClass} options={[{value:'short_term',label:'کوتاه‌مدت'},{value:'long_term',label:'بلند‌مدت'}]} onChange={(event)=>setLoanClass(event.target.value as LoanClass)}/>
-        </>}
-      </div>
-      <TextAreaField id="commitment-evidence" label="مدرک قرارداد" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/>
-      {loan && <DocumentEntryLines id="commitment-installments" title={`برنامه اقساط (${toPersianDigits(String(rows.length))})`}
+  return <TreasuryEntry id="commitment-form" title={`ثبت ${commitmentLabels[kind]}`} icon={<BankIcon size={24} />}
+    busy={busy} disabled={refs.parties.loading || refs.branches.loading || (loan && refs.banks.loading)}
+    lines={loan && <DocumentEntryLines id="commitment-installments" title={`برنامه اقساط (${toPersianDigits(String(rows.length))})`}
         error={fieldErrors.installments} add={{ label: 'افزودن قسط', disabled: busy || rows.length >= 240, onClick: add }}>
         {rows.map((row,index) => <li key={row.key} className="grid min-w-0 gap-3 py-3">
           <div className="flex items-center justify-between">
@@ -102,7 +88,22 @@ export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:Commitment
           </div>
         </li>)}
       </DocumentEntryLines>}
+    onClose={onClose} save={save} summaryLabel="خلاصهٔ تعهد" summary={<TreasurySummary
+      label={loan ? 'اصل تسهیلات' : 'مبلغ ضمانت‌نامه'} amount={positiveRial(amount) ? amount : null}
+      details={loan ? [['جمع اصل اقساط', principalTotal === null ? 'نامشخص' : formatOrderAmount(principalTotal)]] : []} />}>
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+        <SelectField id="commitment-branch_id" label="شعبه" placeholder="انتخاب شعبه" required={refs.branchRequired} value={branch} options={refs.branchOptions} onChange={(event)=>{setBranch(event.target.value);setParty('');setBank('');}} error={fieldErrors.branch_id}/>
+        <SelectField id="commitment-counterparty_id" label="طرف حساب" required placeholder="انتخاب" value={party} options={refs.partyOptions} onChange={(event)=>setParty(event.target.value)} error={fieldErrors.counterparty_id}/>
+        <TextField id="commitment-document_date" label="تاریخ قرارداد (شمسی)" calendar ltr required value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
+        <TextField id="commitment-maturity_date" label="سررسید (شمسی)" calendar ltr required value={maturity} onChange={(event)=>setMaturity(event.target.value)} error={fieldErrors.maturity_date}/>
+        <AmountField id="commitment-amount_irr" label={loan?'اصل تسهیلات (ریال)':'مبلغ ضمانت‌نامه (ریال)'} required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>
+        <TextField id="commitment-reference" label="مرجع قرارداد" required maxLength={120} value={reference} onChange={(event)=>setReference(event.target.value)} error={fieldErrors.reference}/>
+        {loan&&<>
+          <SelectField id="commitment-bank_account_id" label="حساب بانکی" required placeholder="انتخاب" value={bank} options={refs.bankOptions} onChange={(event)=>setBank(event.target.value)} error={fieldErrors.bank_account_id}/>
+          <SelectField id="commitment-loan_class" label="طبقه‌بندی تسهیلات" required value={loanClass} options={[{value:'short_term',label:'کوتاه‌مدت'},{value:'long_term',label:'بلند‌مدت'}]} onChange={(event)=>setLoanClass(event.target.value as LoanClass)}/>
+        </>}
+      </div>
+      <TextAreaField id="commitment-evidence" label="مدرک قرارداد" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/>
       <FormMessage>{formError}</FormMessage>
-    </DocumentEntryLayout>
-  </Dialog>;
+  </TreasuryEntry>;
 }
