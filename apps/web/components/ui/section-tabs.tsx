@@ -1,8 +1,9 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { ViewTabs } from './selection';
+import { useReveal } from './reveal';
 
 type Section = { value: string; label: string; content: ReactNode };
 
@@ -30,22 +31,8 @@ export function SectionTabs({ label, sections, initialValue, value, onChange }: 
   </div>;
 }
 
-const revealClass = 'motion-safe:animate-content-reveal';
-
 /** Reveals controlled tab content on selection changes while preserving mounted controls. */
 export function TabContent({ value, children, className }: { value: string; children: ReactNode; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const previous = useRef(value);
-
-  useLayoutEffect(() => {
-    const panel = ref.current;
-    if (!panel || previous.current === value) return;
-    previous.current = value;
-
-    panel.classList.remove(revealClass);
-    void getComputedStyle(panel).animationName;
-    panel.classList.add(revealClass);
-  }, [value]);
-
-  return <div ref={ref} className={cn('min-w-0', revealClass, className)}>{children}</div>;
+  const ref = useReveal<HTMLDivElement>(value);
+  return <div ref={ref} className={cn('min-w-0 motion-safe:animate-content-reveal', className)}>{children}</div>;
 }

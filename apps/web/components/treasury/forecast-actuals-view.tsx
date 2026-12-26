@@ -1,11 +1,11 @@
 'use client';
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { QuestionIcon } from '@phosphor-icons/react/dist/csr/Question';
-import { TrendDownIcon } from '@phosphor-icons/react/dist/csr/TrendDown';
-import { TrendUpIcon } from '@phosphor-icons/react/dist/csr/TrendUp';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { QuestionCircleIcon as QuestionIcon } from '@solar-icons/react/line-duotone/question-circle';
+import { CourseDownIcon as TrendDownIcon } from '@solar-icons/react/linear/course-down';
+import { CourseUpIcon as TrendUpIcon } from '@solar-icons/react/linear/course-up';
 import { DetailField } from '@/components/ui/field';
 import { detailIcon } from '@/components/ui/detail';
-import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
+import { GraphUpIcon as ChartLineIcon } from '@solar-icons/react/bold-duotone/graph-up';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';

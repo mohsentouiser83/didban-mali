@@ -7,13 +7,17 @@ import type { ChartDatum, ChartModel, ChartTheme } from '@/lib/charts/studio-cha
 import { cn } from '@/lib/cn';
 
 import { FormMessage } from './field';
+import { ChartTrack } from './chart-track';
 import { SkeletonRows } from './states';
 
 function readTheme(element: HTMLElement): ChartTheme {
   const styles = getComputedStyle(element);
   const token = (name: string) => styles.getPropertyValue(`--color-${name}`).trim();
   return {
-    primary: token('primary'), analytical: token('analytical'), accent: token('accent'), foreground: token('foreground'), muted: token('muted'), border: token('border'), surface: token('surface'), canvas: token('canvas'), danger: token('danger'), warning: token('warning'), success: token('success'), font: styles.fontFamily,
+    primary: token('chart-primary'), analytical: token('analytical'), accent: token('accent'),
+    foreground: token('foreground'), muted: token('muted'), border: token('border'),
+    surface: token('surface'), canvas: token('canvas'), danger: token('danger'),
+    warning: token('warning'), success: token('success'), font: styles.fontFamily,
   };
 }
 
@@ -27,7 +31,13 @@ export function ChartSurface({ title, createModel, map = false, tall = false, on
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const onPointRef = useRef(onPoint);
-  const [state, setState] = useState<{ ready: boolean; hasChart: boolean; limitation?: string }>({ ready: false, hasChart: false });
+  const [state, setState] = useState<{
+    ready: boolean;
+    hasChart: boolean;
+    limitation?: string;
+    track?: ChartModel['track'];
+    chart?: EChartsType;
+  }>({ ready: false, hasChart: false });
   useEffect(() => { onPointRef.current = onPoint; }, [onPoint]);
 
   useEffect(() => {
@@ -51,7 +61,7 @@ export function ChartSurface({ title, createModel, map = false, tall = false, on
           animationEasingUpdate: 'cubicOut',
         } as EChartsOption, { notMerge: true });
       }
-      setState({ ready: true, hasChart: Boolean(model.option), limitation: model.limitation });
+      setState({ ready: true, hasChart: Boolean(model.option), limitation: model.limitation, track: model.track, chart });
     };
     const controller = new AbortController();
     async function initialize() {
@@ -86,8 +96,11 @@ export function ChartSurface({ title, createModel, map = false, tall = false, on
 
   return <div className="relative min-w-0 space-y-2">
     {!state.ready ? <div className="absolute inset-x-0 top-0"><SkeletonRows rows={3} label="در حال ترسیم نمودار" /></div> : null}
-    <div ref={ref} role={state.hasChart ? 'img' : undefined} aria-label={state.hasChart ? title : undefined} aria-hidden={!state.hasChart} dir="ltr"
-      className={cn('w-full min-w-0 motion-safe:transition-opacity motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal)', tall ? 'h-[440px]' : 'h-[300px]', !state.ready && 'opacity-0 pointer-events-none', state.ready && !state.hasChart && 'hidden')} />
+    <div className="relative">
+      <div ref={ref} role={state.hasChart && !state.track ? 'img' : undefined} aria-label={state.hasChart && !state.track ? title : undefined} aria-hidden={!state.hasChart || !!state.track} dir="ltr"
+        className={cn('w-full min-w-0 motion-safe:transition-opacity motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal)', tall ? 'h-[440px]' : 'h-[300px]', !state.ready && 'opacity-0 pointer-events-none', state.ready && !state.hasChart && 'hidden')} />
+      {state.chart && state.track?.points.length ? <ChartTrack chart={state.chart} track={state.track} title={title} onPoint={onPoint} /> : null}
+    </div>
     {state.limitation ? <FormMessage tone="warning">{state.limitation}</FormMessage> : null}
   </div>;
 }

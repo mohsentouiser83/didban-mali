@@ -1,9 +1,9 @@
 'use client';
 
-import { ArrowClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowClockwise';
-import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
-import { CaretRightIcon } from '@phosphor-icons/react/dist/csr/CaretRight';
-import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
+import { RefreshIcon as ArrowClockwiseIcon } from '@solar-icons/react/linear/refresh';
+import { AltArrowLeftIcon as CaretLeftIcon } from '@solar-icons/react/linear/alt-arrow-left';
+import { AltArrowRightIcon as CaretRightIcon } from '@solar-icons/react/linear/alt-arrow-right';
+import { HistoryIcon as ClockCounterClockwiseIcon } from '@solar-icons/react/line-duotone/history';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

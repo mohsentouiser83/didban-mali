@@ -1,12 +1,12 @@
 'use client';
-import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
-import { PathIcon } from '@phosphor-icons/react/dist/csr/Path';
-import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
-import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
+import { HistoryIcon as ClockCounterClockwiseIcon } from '@solar-icons/react/line-duotone/history';
+import { RoutingIcon as PathIcon } from '@solar-icons/react/line-duotone/routing';
+import { VerifiedCheckIcon as SealCheckIcon } from '@solar-icons/react/line-duotone/verified-check';
+import { LayersIcon as StackIcon } from '@solar-icons/react/line-duotone/layers';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ChartPieSliceIcon } from '@phosphor-icons/react/dist/csr/ChartPieSlice';
+import { PieChart2Icon as ChartPieSliceIcon } from '@solar-icons/react/bold-duotone/pie-chart-2';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AmountField } from '@/components/ui/amount-field';
@@ -135,7 +135,7 @@ function VersionDetails({row}:{row:BudgetVersion}){
 
 function VarianceSummary({report}:{report:BudgetVariance}){
   const remaining=report.approved_available_irr;
-  return <div className="grid gap-3"><div className="grid gap-3 sm:grid-cols-3">{[['مصوب جاری',report.approved?.limit_irr],['عملکرد خالص',report.actual_irr],['تعهد باز',report.committed_irr],['مانده قابل تخصیص',remaining],['بهای رسید‌های خرید',report.receipts_irr],['بهای برگشت‌ها',report.returns_irr]].map(([label,value])=><div key={label} className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">{label}</p><p className={`mt-1 text-lg font-medium tabular-nums ${value?.startsWith('-')?'text-warning':''}`}>{amount(value)}</p></div>)}</div>
+  return <div className="grid gap-3"><div className="grid gap-3 sm:grid-cols-3">{[['مصوب جاری',report.approved?.limit_irr],['عملکرد خالص',report.actual_irr],['تعهد باز',report.committed_irr],['مانده قابل تخصیص',remaining],['بهای رسید‌های خرید',report.receipts_irr],['بهای برگشت‌ها',report.returns_irr]].map(([label,value])=><div key={label} className="rounded-control bg-warning-soft p-3"><p className="text-sm text-muted">{label}</p><p className={`mt-1 text-lg font-medium tabular-nums ${value?.startsWith('-')?'text-warning':''}`}>{amount(value)}</p></div>)}</div>
     {remaining?.startsWith('-')&&<p className="text-sm rounded-control bg-warning-soft text-warning p-3">عملکرد و تعهد از سقف مصوب بیشتر است.</p>}
     <Table caption="مقایسه مبنای بودجه و سناریو" className="[&_table]:min-w-[560px]"><THead><tr><TH>مبنا</TH><TH>سقف</TH><TH>مانده پس از عملکرد و تعهد</TH><TH>قاعده مازاد</TH></tr></THead><tbody>{([{label:'بودجه اولیه',version:report.original,available:report.original_available_irr},{label:'مصوب جاری',version:report.approved,available:report.approved_available_irr},{label:'سناریوی منتخب',version:report.scenario,available:report.scenario_available_irr}]).filter(row=>row.label!=='سناریوی منتخب'||row.version).map(row=><TR key={row.label}><TD>{row.label}{row.version&&<p className="text-xs text-muted">نسخه {toPersianDigits(String(row.version.version))}</p>}</TD><TD>{amount(row.version?.limit_irr)}</TD><TD>{amount(row.available)}</TD><TD>{row.version?policyLabels[row.version.overrun_policy]:'—'}</TD></TR>)}</tbody></Table>
   </div>;

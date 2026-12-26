@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { SparkleIcon } from '@phosphor-icons/react/dist/csr/Sparkle';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
+import { StarsIcon as SparkleIcon } from '@solar-icons/react/bold-duotone/stars';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
@@ -91,7 +91,7 @@ function CandidateList({companyId,suggestions,matchInput,editable,onMatch}:{comp
       <h4 className="font-medium">اسناد پیشنهادی برای تطبیق</h4>
       {!suggestions.candidates.length ? <EmptyState icon={<BankIcon size={40}/>} title="سند پیشنهادی یافت نشد"/> : suggestions.candidates.map((candidate) => {
         const suggested = matchInput && matchInput.journal_id === candidate.journal_id && matchInput.journal_position === candidate.journal_position;
-        return <div key={`${candidate.journal_id}:${candidate.journal_position}`} className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-canvas p-3 text-sm">
+        return <div key={`${candidate.journal_id}:${candidate.journal_position}`} className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-surface p-3 text-sm">
           <div className="space-y-1"><p className="font-medium">سند {candidate.journal_number ?? 'بدون شماره'} · {formatDate(candidate.journal_date)}</p>
             <p>مبلغ قابل تطبیق {formatOrderAmount(candidate.journal_remaining_irr)}</p><p className="text-muted">{candidate.exact_amount ? 'مبلغ برابر' : 'تطبیق جزئی'}{candidate.reference_match ? ' · شناسه مشترک' : ''}{candidate.date_distance_days !== undefined ? ` · ${toPersianDigits(String(candidate.date_distance_days))} روز فاصله` : ''}</p>
           </div><div className="flex flex-wrap gap-2"><ButtonLink href={`/companies/${companyId}/journals/${candidate.journal_id}?version=${candidate.journal_version}`}>سند</ButtonLink>

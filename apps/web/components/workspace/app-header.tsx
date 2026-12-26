@@ -1,5 +1,5 @@
-import { ShieldCheckIcon } from '@phosphor-icons/react/dist/ssr/ShieldCheck';
-import Link from 'next/link';
+import { ShieldCheckIcon } from '@solar-icons/react/bold-duotone/shield-check';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import type { ReactNode } from 'react';
 
 import type { Company, User } from '@/lib/api/types';
@@ -21,7 +21,7 @@ export function AppHeader({ user, activeCompany, company, companyHref = '/', per
         <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-initial md:gap-3">
           {navigation}
           <Link href={companyHref} aria-label="دیدبان مالی" className="group flex min-h-11 shrink-0 items-center gap-2.5 rounded-control">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-surface transition-transform motion-control motion-safe:group-hover:scale-105">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-surface motion-safe:transition-transform motion-control motion-safe:group-hover:scale-105">
               <ShieldCheckIcon aria-hidden size={24} />
             </span>
             <span className="hidden leading-tight sm:block">

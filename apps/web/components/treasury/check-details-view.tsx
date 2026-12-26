@@ -2,8 +2,8 @@
 import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { MoneyIcon } from '@phosphor-icons/react/dist/csr/Money';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
+import { BanknoteIcon as MoneyIcon } from '@solar-icons/react/line-duotone/banknote';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { DetailField, FormMessage, TextAreaField } from '@/components/ui/field';

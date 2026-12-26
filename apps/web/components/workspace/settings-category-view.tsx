@@ -1,7 +1,7 @@
 'use client';
 
-import { ArrowUpLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowUpLeft';
-import Link from 'next/link';
+import { ArrowLeftUpIcon as ArrowUpLeftIcon } from '@solar-icons/react/linear/arrow-left-up';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -29,13 +29,13 @@ export function SettingsCategoryView({ category }: { category: { id: SettingsCat
         {authorized.entries.map(entry => {
           const EntryIcon = settingsEntryIcons[entry.id] ?? Icon;
           return <Link key={entry.id} href={settingsHref(company.company_id, entry)}
-          className="group flex min-h-36 flex-col gap-3 rounded-panel border border-border bg-surface p-4 text-start transition-colors motion-control hover:border-primary/40 hover:bg-primary-soft focus-visible:border-primary focus-visible:bg-primary-soft active:bg-primary/15">
+          className="group flex min-h-36 flex-col gap-3 rounded-panel border border-border bg-surface p-4 text-start motion-safe:transition-colors motion-control hover:border-primary/40 hover:bg-primary-soft focus-visible:border-primary focus-visible:bg-primary-soft active:bg-primary/15">
           <span className="flex items-center justify-between gap-2">
             <span className="grid size-11 shrink-0 place-items-center rounded-control bg-primary text-surface"><EntryIcon size={22} aria-hidden /></span>
-            <span className="grid size-8 place-items-center rounded-full bg-primary-soft text-primary transition-colors motion-control group-hover:bg-primary group-hover:text-surface group-focus-visible:bg-primary group-focus-visible:text-surface group-active:bg-primary-hover"><ArrowUpLeftIcon size={16} aria-hidden /></span>
+            <span className="grid size-8 place-items-center rounded-full bg-primary-soft text-primary motion-safe:transition-colors motion-control group-hover:bg-primary group-hover:text-surface group-focus-visible:bg-primary group-focus-visible:text-surface group-active:bg-primary-hover"><ArrowUpLeftIcon size={16} aria-hidden /></span>
           </span>
           <span className="min-w-0">
-            <span className="block text-sm font-medium text-foreground transition-colors motion-control group-hover:text-primary group-focus-visible:text-primary">{entry.label}</span>
+            <span className="block text-sm font-medium text-foreground motion-safe:transition-colors motion-control group-hover:text-primary group-focus-visible:text-primary">{entry.label}</span>
             <span className="mt-1 block text-xs leading-relaxed text-muted">{entry.description}</span>
           </span>
         </Link>;

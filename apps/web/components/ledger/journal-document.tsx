@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { BankIcon, BuildingsIcon, CaretLeftIcon } from '@phosphor-icons/react';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { AltArrowLeftIcon as CaretLeftIcon } from '@solar-icons/react/linear/alt-arrow-left';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DetailIdentity, DetailFields, type DetailValue } from '@/components/ui/detail';

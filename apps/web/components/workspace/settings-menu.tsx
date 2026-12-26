@@ -1,8 +1,8 @@
 'use client';
 
-import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
-import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
-import Link from 'next/link';
+import { AltArrowLeftIcon as CaretLeftIcon } from '@solar-icons/react/linear/alt-arrow-left';
+import { SettingsIcon as GearSixIcon } from '@solar-icons/react/bold-duotone/settings';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { usePathname } from 'next/navigation';
 import { useRef, useState } from 'react';
 
@@ -69,8 +69,8 @@ export function SettingsMenu() {
               const active = activeCategory?.id === category.id;
               return <Link key={category.id} href={settingsCategoryHref(company.company_id, category.id)} onClick={close}
                 aria-current={active ? 'page' : undefined}
-                className={cn('group/card flex min-h-[72px] min-w-0 items-start gap-2.5 rounded-xl border p-2.5 text-start transition-colors motion-control', active ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-foreground hover:bg-canvas')}>
-                <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary transition-colors motion-control group-hover/card:bg-primary group-hover/card:text-surface', active && 'bg-primary text-surface')}><Icon size={18} aria-hidden /></span>
+                className={cn('group/card flex min-h-[72px] min-w-0 items-start gap-2.5 rounded-xl border p-2.5 text-start motion-safe:transition-colors motion-control', active ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-foreground hover:bg-field')}>
+                <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary motion-safe:transition-colors motion-control group-hover/card:bg-primary group-hover/card:text-surface', active && 'bg-primary text-surface')}><Icon size={18} aria-hidden /></span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-1 text-xs font-medium"><span>{category.label}</span><CaretLeftIcon size={13} aria-hidden className="shrink-0 text-muted" /></span>
                   <span className="mt-1 block text-xs font-normal leading-relaxed text-muted">{category.entries.slice(0, 3).map(entry => entry.label).join('، ')}</span>
@@ -90,7 +90,7 @@ export function SettingsMenu() {
               const href = settingsHref(company.company_id, entry);
               return <li key={entry.id}>
                 <Link href={href} onClick={close} aria-current={pathname === href ? 'page' : undefined}
-                  className="group flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-surface p-2.5 text-start transition-colors motion-control hover:border-accent hover:bg-canvas">
+                  className="group flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-surface p-2.5 text-start motion-safe:transition-colors motion-control hover:border-accent hover:bg-field">
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary"><Icon size={16} aria-hidden /></span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
@@ -99,7 +99,7 @@ export function SettingsMenu() {
                     </span>
                     <span className="mt-0.5 block text-xs leading-relaxed text-muted">{entry.description}</span>
                   </span>
-                  <CaretLeftIcon size={14} aria-hidden className="shrink-0 text-muted transition-colors motion-control group-hover:text-primary" />
+                  <CaretLeftIcon size={14} aria-hidden className="shrink-0 text-muted motion-safe:transition-colors motion-control group-hover:text-primary" />
                 </Link>
               </li>;
             })}

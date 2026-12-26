@@ -1,10 +1,10 @@
 'use client';
 
-import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye';
-import { IdentificationCardIcon } from '@phosphor-icons/react/dist/csr/IdentificationCard';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
+import { EyeIcon } from '@solar-icons/react/linear/eye';
+import { CardholderIcon as IdentificationCardIcon } from '@solar-icons/react/line-duotone/cardholder';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { ShieldCheckIcon } from '@solar-icons/react/bold-duotone/shield-check';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

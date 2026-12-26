@@ -73,7 +73,7 @@ export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:Commitment
       <TextAreaField id="commitment-evidence" label="مدرک قرارداد" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/>
       {loan&&<section className="grid gap-3">
         <div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-medium">برنامه اقساط</h3><Button variant="secondary" disabled={rows.length>=240} onClick={add}>افزودن قسط</Button><span className="text-sm text-muted">جمع اصل {principalTotal!==null?formatOrderAmount(principalTotal):'—'}</span></div>
-        {rows.map((row,index)=><div key={row.key} className="rounded-panel bg-canvas p-3 grid gap-3">
+        {rows.map((row,index)=><div key={row.key} className="rounded-panel border border-border bg-surface p-3 grid gap-3">
           <div className="flex items-center justify-between"><span className="text-sm font-medium">قسط {toPersianDigits(String(index+1))}</span>{rows.length>1&&<Button variant="ghost" onClick={()=>setRows(current=>current.filter(item=>item.key!==row.key))}>حذف قسط</Button>}</div>
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField id={index===0?'commitment-installments':`installment-${row.key}-date`} label="سررسید قسط (شمسی)" calendar ltr required value={row.due_date} onChange={(event)=>updateRow(row.key,'due_date',event.target.value)} error={index===0?fieldErrors.installments:undefined}/>

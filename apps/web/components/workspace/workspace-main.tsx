@@ -1,22 +1,25 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { revealSurface } from '@/components/ui/reveal';
 import { areTreasuryTabRoutes } from '@/lib/treasury-navigation';
 
-const pageReveal = 'motion-safe:animate-page-reveal';
-const tabReveal = 'motion-safe:animate-content-reveal';
+export const PreviousRegister = createContext<string | undefined>(undefined);
 
 export function WorkspaceMain({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const previousPath = useRef(pathname);
+  const [previousPath, setPreviousPath] = useState(pathname);
   const mainRef = useRef<HTMLElement>(null);
+  const previousRegister = areTreasuryTabRoutes(previousPath, pathname)
+    ? previousPath.split('/treasury/')[1]
+    : undefined;
 
   useLayoutEffect(() => {
     const main = mainRef.current;
-    if (!main || previousPath.current === pathname) return;
-    const switchingTabs = areTreasuryTabRoutes(previousPath.current, pathname);
-    previousPath.current = pathname;
+    if (!main || previousPath === pathname) return;
+    const switchingTabs = previousRegister !== undefined;
+    setPreviousPath(pathname);
 
     // A route change replaces the tab strip. Restore focus to the selected tab
     // in the innermost register group unless another control already has focus.
@@ -26,15 +29,12 @@ export function WorkspaceMain({ children }: { children: ReactNode }) {
       selected?.item(selected.length - 1)?.focus({ preventScroll: true });
     }
 
-    // Restart the shared CSS animation without remounting persistent layouts or forms.
-    main.classList.remove(pageReveal, tabReveal);
-    void getComputedStyle(main).animationName;
-    main.classList.add(switchingTabs ? tabReveal : pageReveal);
-  }, [pathname]);
+    revealSurface(main, switchingTabs ? 'content' : 'page');
+  }, [pathname, previousPath, previousRegister]);
 
   return (
     <main ref={mainRef} className="flex min-w-0 flex-col gap-4 px-4 py-4 motion-safe:animate-page-reveal sm:px-6 sm:py-5 2xl:px-8">
-      {children}
+      <PreviousRegister.Provider value={previousRegister}>{children}</PreviousRegister.Provider>
     </main>
   );
 }

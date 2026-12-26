@@ -1,11 +1,11 @@
 'use client';
 
-import { CalculatorIcon } from '@phosphor-icons/react/dist/csr/Calculator';
-import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { useRouter } from 'next/navigation';
+import { CalculatorIcon } from '@solar-icons/react/line-duotone/calculator';
+import { CashOutIcon as CashRegisterIcon } from '@solar-icons/react/line-duotone/cash-out';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

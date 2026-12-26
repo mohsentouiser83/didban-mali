@@ -1,11 +1,11 @@
 'use client';
 import { detailIcon } from '@/components/ui/detail';
 
-import { IdentificationBadgeIcon } from '@phosphor-icons/react/dist/csr/IdentificationBadge';
-import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
-import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
-import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
-import Link from 'next/link';
+import { UserIdIcon as IdentificationBadgeIcon } from '@solar-icons/react/line-duotone/user-id';
+import { LockKeyholeIcon as LockKeyIcon } from '@solar-icons/react/line-duotone/lock-keyhole';
+import { ShieldCheckIcon } from '@solar-icons/react/bold-duotone/shield-check';
+import { UserCircleIcon } from '@solar-icons/react/bold-duotone/user-circle';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

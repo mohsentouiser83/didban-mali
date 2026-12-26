@@ -2,12 +2,12 @@
 import { ChoiceField } from '@/components/ui/choice-field';
 
 import { TableExchange, TableToolbarScope } from './table-tools';
-import { ColumnsIcon } from '@phosphor-icons/react/dist/csr/Columns';
-import { FileArrowDownIcon } from '@phosphor-icons/react/dist/csr/FileArrowDown';
-import { FileArrowUpIcon } from '@phosphor-icons/react/dist/csr/FileArrowUp';
-import { FileXlsIcon } from '@phosphor-icons/react/dist/csr/FileXls';
-import { ListNumbersIcon } from '@phosphor-icons/react/dist/csr/ListNumbers';
-import { TableIcon } from '@phosphor-icons/react/dist/csr/Table';
+import { Columns2Icon as ColumnsIcon } from '@solar-icons/react/line-duotone/columns-2';
+import { FileDownloadIcon as FileArrowDownIcon } from '@solar-icons/react/line-duotone/file-download';
+import { FileSendIcon as FileArrowUpIcon } from '@solar-icons/react/line-duotone/file-send';
+import { FileSpreadsheetIcon as FileXlsIcon } from '@solar-icons/react/line-duotone/file-spreadsheet';
+import { ListOrderedIcon as ListNumbersIcon } from '@solar-icons/react/linear/list-ordered';
+import { TableIcon } from '@solar-icons/react/line-duotone/table';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -108,7 +108,7 @@ export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfir
     >
       <div className="flex flex-col gap-4">
         {!item ? (
-          <form noValidate onSubmit={upload} className="flex flex-col items-start gap-4">
+          <form noValidate onSubmit={upload} className="flex flex-col items-start gap-4 motion-surface">
             <ButtonLink
               href={workbooksApi.template(companyId, kind)}
               download
@@ -117,7 +117,7 @@ export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfir
             >
               دریافت قالب اکسل
             </ButtonLink>
-            <div className="flex w-full flex-col gap-4">
+            <div className="flex w-full flex-col gap-4 motion-surface">
               <ChoiceField label="نوع فایل" value={mode} options={[{value:"standard",label:"قالب استاندارد"},{value:"external",label:"فایل با ساختار دیگر"}]} onChange={value=>setMode(value)}/>
               <FileField id="workbook-import-file" label="فایل اکسل" required icon={<FileXlsIcon size={18} />}
                 accept=".xlsx" data-initial-focus onChange={(event) => setFile(event.target.files?.[0])}
@@ -137,7 +137,7 @@ export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfir
             {denied ? null : item.status === 'processing' ? (
               <SkeletonRows rows={3} label="در حال آماده‌سازی پیش‌نمایش فایل" />
             ) : item.status === 'confirmed' ? (
-              <div role="status" className="flex flex-col items-start gap-3">
+              <div role="status" className="flex flex-col items-start gap-3 motion-surface">
                 <Badge tone="success">ورود اطلاعات تأیید شد</Badge>
                 {renderResult?.(item)}
                 <ButtonLink href={workbooksApi.source(companyId, kind, item.id)} download prefetch={false}>دریافت فایل منبع</ButtonLink>

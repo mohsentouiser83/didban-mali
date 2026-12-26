@@ -1,4 +1,6 @@
-import { CalendarBlankIcon, PackageIcon, TrashIcon } from '@phosphor-icons/react';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { BoxIcon as PackageIcon } from '@solar-icons/react/line-duotone/box';
+import { TrashBinTrashIcon as TrashIcon } from '@solar-icons/react/linear/trash-bin-trash';
 import type { ReactNode } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
@@ -33,7 +35,7 @@ export function InvoiceSummary({ subtotal, currency, date, prefix, onDate, error
       extra={subtotal === null && <span role="status" className="text-sm text-muted">اقلام ناقص</span>}>
       <DocumentEntryFields className="@min-[42rem]:grid-cols-[10.5rem_minmax(0,2fr)_minmax(0,1fr)]">
         <TextField id={prefix + '-document_date'} label={quote ? 'تاریخ پیش‌فاکتور' : 'تاریخ فاکتور'}
-          icon={<CalendarBlankIcon size={18} />} calendar required className="bg-surface"
+          icon={<CalendarBlankIcon size={18} />} calendar required
           value={date} onChange={event => onDate(event.target.value)} error={error} disabled={disabled} />
         {children}
       </DocumentEntryFields>

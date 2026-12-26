@@ -4,8 +4,8 @@ import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail'
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
 import { Badge } from '@/components/ui/badge';
 import { Button,ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';

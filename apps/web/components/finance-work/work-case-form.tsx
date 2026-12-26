@@ -21,7 +21,7 @@ import { formatDate } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 
 export function WorkEvidenceSummary({ evidence }: { evidence: WorkEvidence }) {
-  return <dl className="grid gap-3 rounded-control bg-canvas p-3 text-sm sm:grid-cols-2">
+  return <dl className="grid gap-3 rounded-control border border-border bg-surface p-3 text-sm sm:grid-cols-2">
     <DetailField label="منبع کار" icon={detailIcon('source')}><span className="font-medium">{workKindLabels[evidence.source.kind]}</span></DetailField>
     <DetailField label="اثر مورد انتظار" icon={detailIcon('amount')}><span className="font-medium">{workAmount(evidence.expected_irr)}</span></DetailField>
     <DetailField label="مبنای مالی" icon={detailIcon('evidence')}>{workBasisLabels[evidence.financial_basis] ?? evidence.financial_basis}</DetailField>

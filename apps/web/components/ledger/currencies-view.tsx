@@ -1,10 +1,10 @@
 'use client';
 
-import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
+import { DollarMinimalisticIcon as CurrencyCircleDollarIcon } from '@solar-icons/react/line-duotone/dollar-minimalistic';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { TextFormatIcon as TextAaIcon } from '@solar-icons/react/line-duotone/text-format';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

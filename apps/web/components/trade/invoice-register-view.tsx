@@ -1,10 +1,10 @@
 'use client';
 
-import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
-import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
-import Link from 'next/link';
+import { CoinsIcon } from '@solar-icons/react/line-duotone/coins';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
+import { VerifiedCheckIcon as SealCheckIcon } from '@solar-icons/react/line-duotone/verified-check';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';

@@ -5,11 +5,11 @@ import {useResource} from '@/hooks/use-resource';
 import {useCompany} from '@/components/workspace/company-access-provider';
 import {InvoiceCostFields} from './invoice-cost-fields';
 
-import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
+import { ArchiveDownIcon as ArchiveBoxIcon } from '@solar-icons/react/bold-duotone/archive-down';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
 
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DocumentEntryLayout, DocumentEntryLines } from '@/components/ui/document-entry';
@@ -90,7 +90,7 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed,init
   const availableWarehouses = invoice ? warehouses.filter(row => !row.branch_id || row.branch_id === order.branch_id) : warehouses;
   const warehouse = <SelectField id="trade-document-warehouse_id" label="انبار" icon={<BuildingsIcon size={16} />} required
     hint={invoice && !availableWarehouses.length ? 'در شعبهٔ سفارش انبار فعالی در دسترس نیست.' : undefined}
-    className={invoice ? 'bg-surface' : undefined} placeholder="انتخاب انبار" value={editor.warehouse}
+    placeholder="انتخاب انبار" value={editor.warehouse}
     options={availableWarehouses.map(row => ({ value: row.id, label: `${warehouseLabel(warehouses, row.id)} · ${row.code}` }))} disabled={editor.busy}
     onChange={event => editor.chooseWarehouse(event.target.value)} error={editor.fieldErrors.warehouse_id} />;
   const matchingStatus = <>

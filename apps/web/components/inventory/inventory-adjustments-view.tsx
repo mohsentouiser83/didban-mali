@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BoxArrowDownIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
+import { ArchiveDownIcon as BoxArrowDownIcon } from '@solar-icons/react/line-duotone/archive-down';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

@@ -20,7 +20,7 @@ export function PageHeader({ icon, title, description, actions, inlineActions = 
         </h1>
         {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
       </div>
-      {actions ? <div className={inlineActions ? 'flex shrink-0 gap-2' : 'flex min-w-0 max-w-full flex-wrap gap-2'}>{actions}</div> : null}
+      {actions ? <div className={inlineActions ? 'flex shrink-0 gap-2 motion-surface' : 'flex min-w-0 max-w-full flex-wrap gap-2 motion-surface'}>{actions}</div> : null}
     </header>
   );
 }

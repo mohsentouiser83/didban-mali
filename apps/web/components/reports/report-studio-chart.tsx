@@ -1,9 +1,10 @@
-import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
+import { Chart2Icon as ChartBarIcon } from '@solar-icons/react/bold-duotone/chart-2';
 import { useCallback } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ChartSurface } from '@/components/ui/chart-surface';
 import { FormMessage } from '@/components/ui/field';
+import { MetricValue } from '@/components/ui/metric-card';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useResource } from '@/hooks/use-resource';
 import { errorMessage } from '@/lib/api/messages';
@@ -67,9 +68,18 @@ export function StudioChart({ companyId, definition, report, index, capture, onE
   return <div className="space-y-3">
     {limitations.map((code) => <FormMessage key={code} tone="warning">{limitationLabels[code]}</FormMessage>)}
     {dataset.status === 'empty' || dataset.status === 'incompatible' ? <EmptyState icon={<ChartBarIcon size={40} />} title={dataset.status === 'empty' ? 'دادهٔ قابل نمایش وجود ندارد' : 'تنظیمات نمودار با منبع سازگار نیست'} /> : widget.chart === 'metric' ? (
-      <div className="grid gap-2 sm:grid-cols-2">{dataset.points.map((point, pointIndex) => <div key={pointIndex} className="min-w-0 rounded-panel bg-canvas p-3">
+      <div className="grid gap-2 sm:grid-cols-2">{dataset.points.map((point, pointIndex) => <div key={pointIndex} className="min-w-0 rounded-panel bg-surface p-3">
         <p className="wrap-anywhere text-sm text-muted">{dimensionLabel(point.label, widget.group_by)}</p>
-        {dataset.measures.map(({ key, label }) => <div key={key} className="mt-1"><p className="text-xs text-muted">{label}</p><p className="text-2xl font-semibold tabular-nums wrap-anywhere">{point.values_irr[key] == null ? 'ناموجود' : formatJournalAmount(point.values_irr[key]!, dataset.basis.display_unit)} <span className="text-xs font-normal">{unitLabel[dataset.basis.display_unit]}</span></p></div>)}
+        {dataset.measures.map(({ key, label }) => {
+          const value = point.values_irr[key];
+          const amount = value == null ? 'ناموجود' : formatJournalAmount(value, dataset.basis.display_unit);
+          return <div key={key} className="mt-1">
+            <p className="text-xs text-muted">{label}</p>
+            <MetricValue value={amount} className="text-2xl font-semibold tabular-nums wrap-anywhere">
+              {amount} <span className="text-xs font-normal">{unitLabel[dataset.basis.display_unit]}</span>
+            </MetricValue>
+          </div>;
+        })}
         {onEvidence ? <Button variant="ghost" onClick={() => evidence(point)}>شواهد</Button> : null}
       </div>)}</div>
     ) : <ChartSurface key={`${dataset.source_version}:${widget.chart}`} title={`${widget.title}، ${unitLabel[dataset.basis.display_unit]}`} createModel={model} map={widget.chart === 'map'} tall={(widget.placement?.row_span ?? 1) > 1 || widget.chart === 'small-multiples' || widget.chart === 'timeline' || widget.chart === 'map'} onPoint={onEvidence ? selectPoint : undefined} />}

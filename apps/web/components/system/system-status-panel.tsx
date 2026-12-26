@@ -1,6 +1,6 @@
-import { DatabaseIcon } from '@phosphor-icons/react/dist/ssr/Database';
-import { PlugsIcon } from '@phosphor-icons/react/dist/ssr/Plugs';
-import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr/WarningCircle';
+import { DatabaseIcon } from '@solar-icons/react/line-duotone/database';
+import { PlugIcon as PlugsIcon } from '@solar-icons/react/line-duotone/plug';
+import { DangerCircleIcon as WarningCircleIcon } from '@solar-icons/react/line-duotone/danger-circle';
 
 import { Badge } from '@/components/ui/badge';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -22,7 +22,7 @@ export function SystemStatusPanel({ status }: { status: SystemStatus }) {
   const view = copy[status.kind];
   const schema = status.kind === 'ready' || status.kind === 'schema_incompatible' ? status.schemaVersion : null;
   return (
-    <Panel aria-labelledby="system-status-title" className="animate-content-reveal">
+    <Panel aria-labelledby="system-status-title" className="motion-safe:animate-content-reveal">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PanelTitle id="system-status-title" icon={<PlugsIcon aria-hidden size={20} className="text-primary" />}>
           سرویس برنامه
@@ -34,7 +34,7 @@ export function SystemStatusPanel({ status }: { status: SystemStatus }) {
       <p className="mt-3 text-sm text-muted" role={view.tone === 'success' ? undefined : 'alert'}>
         {view.detail}
       </p>
-      <dl className="mt-5 grid min-h-16 grid-cols-1 gap-1 rounded-control bg-canvas px-4 py-3">
+      <dl className="mt-5 grid min-h-16 grid-cols-1 gap-1 rounded-control border border-border bg-surface px-4 py-3">
         <dt className="flex items-center gap-2 text-xs text-muted">
           <DatabaseIcon aria-hidden size={16} className="text-primary" />
           نسخهٔ پایگاه داده

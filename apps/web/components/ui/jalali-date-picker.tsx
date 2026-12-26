@@ -1,8 +1,8 @@
 'use client';
 
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
-import { CaretRightIcon } from '@phosphor-icons/react/dist/csr/CaretRight';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { AltArrowLeftIcon as CaretLeftIcon } from '@solar-icons/react/linear/alt-arrow-left';
+import { AltArrowRightIcon as CaretRightIcon } from '@solar-icons/react/linear/alt-arrow-right';
 import { useState } from 'react';
 
 import { toPersianDigits } from '@/lib/format';
@@ -11,6 +11,7 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 
 import { Button } from './button';
 import { Dialog } from './dialog';
+import { useReveal } from './reveal';
 
 const months = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
 const weekdays = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
@@ -20,6 +21,7 @@ export function JalaliDatePicker({ inputId, label, disabled }: { inputId: string
   const [year, setYear] = useState(1405);
   const [month, setMonth] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
+  const days = useReveal<HTMLDivElement>(`${year}-${month}`);
 
   function launch() {
     const input = document.getElementById(inputId) as HTMLInputElement | null;
@@ -68,7 +70,7 @@ export function JalaliDatePicker({ inputId, label, disabled }: { inputId: string
             <Button variant="ghost" onClick={() => shift(1)} disabled={year === JALALI_MAX_YEAR && month === 12} aria-label="ماه بعد" className="px-0" icon={<CaretLeftIcon size={18} aria-hidden />} />
             <Button variant="ghost" onClick={() => shift(12)} disabled={year === JALALI_MAX_YEAR} aria-label="سال بعد" className="px-2">{toPersianDigits(String(year + 1))}</Button>
           </div>
-          <div className="grid grid-cols-7 gap-1 text-center">
+          <div ref={days} className="grid grid-cols-7 gap-1 text-center">
             {weekdays.map(day => <span key={day} className="text-xs text-muted">{day}</span>)}
             {Array.from({ length: offset }, (_, i) => <span key={`empty-${i}`} aria-hidden />)}
             {Array.from({ length: dayCount }, (_, i) => {

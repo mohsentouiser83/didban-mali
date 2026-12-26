@@ -1,11 +1,11 @@
 'use client';
-import { TrendDownIcon } from '@phosphor-icons/react/dist/csr/TrendDown';
-import { WarningIcon } from '@phosphor-icons/react/dist/csr/Warning';
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
+import { CourseDownIcon as TrendDownIcon } from '@solar-icons/react/linear/course-down';
+import { DangerTriangleIcon as WarningIcon } from '@solar-icons/react/line-duotone/danger-triangle';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
 import { MetricCard, MetricGrid } from '@/components/ui/metric-card';
-import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
+import { GraphUpIcon as ChartLineIcon } from '@solar-icons/react/bold-duotone/graph-up';
 import { useState, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
@@ -73,9 +73,9 @@ function ProjectionPanel({title,projection,onDay,onUnknown,action}:{title:string
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{title}</PanelTitle>{action}</div>
     <MetricGrid>
       <MetricCard label="مانده پایان افق" icon={ChartLineIcon}>{money(projection.closing_irr)}</MetricCard>
-      <MetricCard label="کمترین مانده" icon={TrendDownIcon}>{dated(projection.lowest_balance)}</MetricCard>
-      <MetricCard label="اولین کسری حداقل عملیاتی" icon={WarningIcon}>{dated(projection.first_floor_shortfall)}</MetricCard>
-      <MetricCard label="اولین کسری وجه نقد" icon={WalletIcon}>{dated(projection.first_negative_cash)}</MetricCard>
+      <MetricCard label="کمترین مانده" icon={TrendDownIcon} value={JSON.stringify(projection.lowest_balance)}>{dated(projection.lowest_balance)}</MetricCard>
+      <MetricCard label="اولین کسری حداقل عملیاتی" icon={WarningIcon} value={JSON.stringify(projection.first_floor_shortfall)}>{dated(projection.first_floor_shortfall)}</MetricCard>
+      <MetricCard label="اولین کسری وجه نقد" icon={WalletIcon} value={JSON.stringify(projection.first_negative_cash)}>{dated(projection.first_negative_cash)}</MetricCard>
     </MetricGrid>
     <Coverage limits={projection.coverage_limits}/>
     {projection.unknown_drivers.length>0&&<Button className="justify-self-start" variant="secondary" onClick={()=>onUnknown(projection.unknown_drivers)}>مشاهده جریان‌های نامشخص</Button>}

@@ -1,7 +1,7 @@
-import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
-import { PulseIcon } from '@phosphor-icons/react/dist/csr/Pulse';
-import { SquaresFourIcon } from '@phosphor-icons/react/dist/csr/SquaresFour';
-import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
+import { Chart2Icon as ChartBarIcon } from '@solar-icons/react/bold-duotone/chart-2';
+import { PulseIcon } from '@solar-icons/react/line-duotone/pulse';
+import { WidgetIcon as SquaresFourIcon } from '@solar-icons/react/bold-duotone/widget';
+import { LayersIcon as StackIcon } from '@solar-icons/react/line-duotone/layers';
 import type { ListStatistics } from '@/components/ui/list-statistics';
 
 export const reportStatistics: ListStatistics = {

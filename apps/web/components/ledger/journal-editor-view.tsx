@@ -1,9 +1,13 @@
 'use client';
 
-import { BankIcon, BuildingsIcon, CalendarBlankIcon, CaretDownIcon, FileTextIcon } from '@phosphor-icons/react';
-import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
-import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
-import { useRouter } from 'next/navigation';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { AltArrowDownIcon as CaretDownIcon } from '@solar-icons/react/linear/alt-arrow-down';
+import { DocumentTextIcon as FileTextIcon } from '@solar-icons/react/line-duotone/document-text';
+import { NotebookBookmarkIcon as NotebookIcon } from '@solar-icons/react/bold-duotone/notebook-bookmark';
+import { TrashBinTrashIcon as TrashIcon } from '@solar-icons/react/linear/trash-bin-trash';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useRef, useState, type FormEvent } from 'react';
 
 import { AmountField } from '@/components/ui/amount-field';
@@ -155,14 +159,14 @@ function Editor({
   const documentFields = <>
     {!openingPeriod && (
       <TextField id="journal-document_date" label="تاریخ سند (شمسی)" icon={<CalendarBlankIcon size={18} />} calendar inputMode="text" required ltr
-        className={manual ? 'bg-surface' : undefined} value={editor.date} onChange={(event) => {
+        value={editor.date} onChange={(event) => {
           editor.setDate(event.target.value);
           editor.clearFieldErrors(['document_date']);
         }} error={editor.fieldErrors.document_date} />
     )}
     {!correction && !hasSources && (
       <SelectField id="journal-branch_id" label="شعبه" icon={<BuildingsIcon size={18} />} required={branchRequired}
-        className={manual ? 'bg-surface' : undefined} placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches}
+        placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches}
         onChange={(event) => {
           editor.setBranch(event.target.value);
           editor.clearFieldErrors(['branch_id']);
@@ -194,7 +198,7 @@ function Editor({
       onClick={() => setShowDescription(!showDescription)}>شرح و مرجع سند{editor.description && ' · ثبت شده'}</Button>}
     {(!correction || editor.withReplacement) && (!openingPeriod || showDescription || editor.fieldErrors.description) && (
       <div className={cn('col-span-full min-w-0', manual && '@min-[42rem]:col-span-1')}>
-        <TextAreaField id="journal-description" label={openingPeriod ? 'شرح و مرجع مانده‌های اولیه' : correction ? 'شرح سند جایگزین' : 'شرح سند و مرجع مدرک'} icon={<FileTextIcon size={18} />} rows={manual ? 1 : 3} className={manual ? 'bg-surface py-2' : undefined} maxLength={500}
+        <TextAreaField id="journal-description" label={openingPeriod ? 'شرح و مرجع مانده‌های اولیه' : correction ? 'شرح سند جایگزین' : 'شرح سند و مرجع مدرک'} icon={<FileTextIcon size={18} />} rows={manual ? 1 : 3} className={manual ? 'py-2' : undefined} maxLength={500}
           hint={manual ? 'برای ثبت قطعی، شرح و مرجع سند یا همهٔ ردیف‌ها لازم است.' : undefined}
           placeholder={manual ? 'خرید لوازم اداری طبق فاکتور ۱۲۴' : undefined}
           value={editor.description} onChange={event => editor.setDescription(event.target.value)} error={editor.fieldErrors.description} />
@@ -388,7 +392,7 @@ function JournalLineFields({ line, index, editor, options, journal, opening, bra
       </Button>
       {remove}
       <CollapsibleContent id={`journal-${prefix}.details`} expanded={showDetails} className="col-span-full">
-        <div className="grid grid-cols-2 gap-2 rounded-control bg-canvas p-2 @min-[42rem]:grid-cols-3 @min-[58rem]:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 rounded-control border border-border bg-surface p-2 @min-[42rem]:grid-cols-3 @min-[58rem]:grid-cols-4">
           <div className={opening ? "hidden @min-[42rem]:block" : "min-w-0"}>{sideField(`journal-${prefix}.desktop-side`)}</div>
           <SelectField id={`journal-${prefix}.unit`} label="واحد مبلغ" value={line.unit}
             options={[{ value: 'rial', label: 'ریال' }, { value: 'toman', label: 'تومان' }]}
@@ -420,7 +424,7 @@ function JournalLineFields({ line, index, editor, options, journal, opening, bra
 
 export function JournalTotals({ debit, credit, difference, unit, compact = false }: { debit: string; credit: string; difference?: string; unit: DisplayUnit; compact?: boolean }) {
   return (
-    <dl className={cn("grid gap-3 rounded-control bg-canvas p-3 text-sm sm:grid-cols-3", compact && "grid-cols-3 gap-2 p-2 text-xs @min-[42rem]:text-sm")}>
+    <dl className={cn("grid gap-3 rounded-control border border-border bg-surface p-3 text-sm sm:grid-cols-3", compact && "grid-cols-3 gap-2 p-2 text-xs @min-[42rem]:text-sm")}>
       <div>
         <dt className="text-muted">{compact ? "بدهکار" : "جمع بدهکار"} ({unitLabel[unit]})</dt>
         <dd className="mt-1 break-all font-medium tabular-nums">{formatJournalAmount(debit, unit)}</dd>

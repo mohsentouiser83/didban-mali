@@ -1,12 +1,12 @@
 'use client';
 
-import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
-import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
-import { HandshakeIcon } from '@phosphor-icons/react/dist/csr/Handshake';
-import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { useRouter } from 'next/navigation';
+import { ClockCircleIcon as ClockIcon } from '@solar-icons/react/line-duotone/clock-circle';
+import { CoinsIcon } from '@solar-icons/react/line-duotone/coins';
+import { HandShakeIcon as HandshakeIcon } from '@solar-icons/react/line-duotone/hand-shake';
+import { ShieldCheckIcon } from '@solar-icons/react/bold-duotone/shield-check';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

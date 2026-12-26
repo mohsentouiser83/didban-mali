@@ -1,5 +1,5 @@
-import { FloppyDiskIcon } from '@phosphor-icons/react/dist/csr/FloppyDisk';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { DisketteIcon as FloppyDiskIcon } from '@solar-icons/react/line-duotone/diskette';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
 import type { FormEventHandler, ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
@@ -86,7 +86,7 @@ export function DocumentEntryRow({ label, className, describedBy, children }: {
   children: ReactNode;
 }) {
   return (
-    <li className="py-2 [&_:is(button,input)]:scroll-mt-28 [&_:is(button,input)]:scroll-mb-36">
+    <li className="py-2 motion-surface [&_:is(button,input)]:scroll-mt-28 [&_:is(button,input)]:scroll-mb-36">
       <fieldset aria-describedby={describedBy} className={cn('grid min-w-0 grid-cols-2 gap-x-2 gap-y-1', className)}>
         <legend className="sr-only">{label}</legend>
         {children}

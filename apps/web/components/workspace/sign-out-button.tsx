@@ -1,7 +1,7 @@
 'use client';
 
-import { SignOutIcon } from '@phosphor-icons/react/dist/csr/SignOut';
-import { useRouter } from 'next/navigation';
+import { LogoutIcon as SignOutIcon } from '@solar-icons/react/linear/logout';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';

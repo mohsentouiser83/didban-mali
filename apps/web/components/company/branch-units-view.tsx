@@ -1,12 +1,12 @@
 'use client';
 
-import { GitBranchIcon } from '@phosphor-icons/react/dist/csr/GitBranch';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
-import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
+import { BranchingPathsDownIcon as GitBranchIcon } from '@solar-icons/react/line-duotone/branching-paths-down';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { MapPointIcon as MapPinIcon } from '@solar-icons/react/line-duotone/map-point';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
+import { ShieldCheckIcon } from '@solar-icons/react/bold-duotone/shield-check';
 import { useId, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

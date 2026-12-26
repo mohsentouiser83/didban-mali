@@ -1,6 +1,6 @@
 'use client';
 
-import { FileArrowUpIcon } from '@phosphor-icons/react/dist/csr/FileArrowUp';
+import { FileSendIcon as FileArrowUpIcon } from '@solar-icons/react/line-duotone/file-send';
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 

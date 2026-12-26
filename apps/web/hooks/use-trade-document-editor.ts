@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useRef, useState, type FormEvent } from 'react';
 
 import { useToast } from '@/components/ui/toast';

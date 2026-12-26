@@ -1,6 +1,6 @@
 'use client';
 import { DetailFields } from '@/components/ui/detail';
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';

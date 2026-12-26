@@ -6,123 +6,96 @@
   --font-sans: var(--font-iranyekanx), system-ui, sans-serif;
   --font-mono: var(--font-iranyekanx), ui-monospace, monospace;
 
-  --color-canvas: #f5f7fa;
-  --color-surface: #ffffff;
-  --color-foreground: #172b45;
-  --color-muted: #526478;
-  --color-border: #dfe5ed;
-  --color-primary: #234e80;
-  --color-primary-hover: #193b63;
-  --color-primary-soft: #e6edf5;
-  --color-analytical: #287985;
-  --color-analytical-soft: #eaf4f5;
-  --color-accent: #6b8eb4;
-  --color-accent-soft: #eef3f8;
-  --color-success: #237b64;
-  --color-success-soft: color-mix(in srgb, #237b64 10%, white);
-  --color-warning: #93631b;
-  --color-warning-soft: color-mix(in srgb, #93631b 10%, white);
-  --color-danger: #b34b59;
-  --color-danger-soft: color-mix(in srgb, #b34b59 10%, white);
+  /* Solar reads these inherited values when it renders each SVG. */
+  --solar-stroke-width: 1.75;
+  --solar-secondary-opacity: 0.55;
 
-  /* Derive control surfaces from the approved Didban Mali palette. */
-  --color-field: color-mix(in srgb, var(--color-muted) 8%, var(--color-canvas));
-  --color-field-hover: color-mix(in srgb, var(--color-muted) 13%, var(--color-canvas));
+  --color-canvas: #faf6ed;
+  --color-surface: #fffefa;
+  --color-foreground: #213934;
+  --color-backdrop: #302c27;
+  --color-muted: #56665f;
+  --color-border: #e8e1d1;
+  --color-primary: #087569;
+  --color-primary-hover: #066b60;
+  --color-primary-soft: #e0f3ec;
+  --color-chart-primary: #087e70;
+  --color-analytical: #285c54;
+  --color-analytical-soft: #e9f2ee;
+  --color-accent: #b55236;
+  --color-accent-soft: #fbe9dc;
+  --color-success: #2e714d;
+  --color-success-soft: color-mix(in srgb, var(--color-success) 10%, var(--color-surface));
+  --color-warning: #855710;
+  --color-warning-soft: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface));
+  --color-danger: #a33944;
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface));
+
+  --color-field: #edfaf3;
+  --color-input-border: #74988e;
+  --color-field-hover: #ddf5e9;
   --color-field-focus: var(--color-primary-soft);
+  --color-scroll-thumb: #518d82;
 
   --radius-summary: 8px;
   --radius-panel: 8px;
   --radius-control: 8px;
 
-  --shadow-overlay: 0 12px 32px -12px rgb(23 43 69 / 0.18);
+  --shadow-overlay: 0 12px 32px -12px color-mix(in srgb, var(--color-foreground) 18%, transparent);
 
-  --ease-reveal: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-reveal: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 0.7, 1);
+  --duration-press: 75ms;
   --duration-control: 150ms;
   --duration-content: 180ms;
   --duration-menu: 150ms;
   --duration-menu-exit: 120ms;
   --duration-navigation: 200ms;
+  --delay-route-status: 180ms;
   --duration-page: 220ms;
   --duration-dialog: 210ms;
   --duration-drawer: 220ms;
   --duration-overlay-exit: 180ms;
-  --distance-drawer: 1rem;
+  --distance-drawer: clamp(1rem, 5vw, 2rem);
+  --distance-overlay: 4px;
   --scale-overlay: 0.98;
+  --scale-pressed: 0.98;
 
   /* `backwards`, not `both`: a retained end-state transform would make the element the
      containing block for `position: fixed` descendants and offset row-action menus. */
   --animate-content-reveal: content-reveal var(--duration-content) var(--ease-reveal) backwards;
-  --animate-content-close: content-close var(--duration-content) var(--ease-exit) forwards;
   --animate-page-reveal: page-reveal var(--duration-page) var(--ease-reveal) backwards;
-  --animate-dialog-reveal: dialog-reveal var(--duration-dialog) var(--ease-reveal) backwards;
+  --animate-metric-reveal: metric-reveal var(--duration-content) var(--ease-reveal) backwards;
+  --animate-results-reveal: results-reveal var(--duration-control) var(--ease-reveal) backwards;
+  --animate-loading: loading 1.4s ease-in-out infinite;
 
-  --animate-drawer-end: drawer-end var(--duration-drawer) var(--ease-reveal) backwards;
-  --animate-drawer-start: drawer-start var(--duration-drawer) var(--ease-reveal) backwards;
-  --animate-dialog-close: dialog-close var(--duration-overlay-exit) var(--ease-exit) forwards;
-  --animate-drawer-end-close: drawer-end-close var(--duration-overlay-exit) var(--ease-exit) forwards;
-  --animate-drawer-start-close: drawer-start-close var(--duration-overlay-exit) var(--ease-exit) forwards;
-  --animate-backdrop-reveal: backdrop-reveal var(--duration-content) var(--ease-reveal) backwards;
-  --animate-backdrop-close: backdrop-close var(--duration-overlay-exit) var(--ease-exit) forwards;
+  @keyframes loading {
+    50% { opacity: 0.65; }
+  }
 
   @keyframes content-reveal {
-    from { opacity: 0; }
+    from { opacity: 0.6; }
     to { opacity: 1; }
   }
 
-  @keyframes content-close {
-    to { opacity: 0; }
+  @keyframes metric-reveal {
+    from { translate: 0 3px; }
+    to { translate: none; }
   }
 
-  @keyframes dialog-close {
-    to { opacity: 0; scale: var(--scale-overlay); }
-  }
-
-  @keyframes drawer-end-close {
-    to { opacity: 0; transform: translateX(calc(-1 * var(--distance-drawer))); }
-  }
-
-  @keyframes drawer-start-close {
-    to { opacity: 0; transform: translateX(var(--distance-drawer)); }
-  }
-
-  @keyframes backdrop-reveal {
-    from { background-color: transparent; }
-  }
-
-  @keyframes backdrop-close {
-    to { background-color: transparent; }
-  }
-
-  @keyframes drawer-end {
-    from { opacity: 0; transform: translateX(calc(-1 * var(--distance-drawer))); }
-    to { opacity: 1; transform: none; }
-  }
-
-  @keyframes drawer-start {
-    from { opacity: 0; transform: translateX(var(--distance-drawer)); }
-    to { opacity: 1; transform: none; }
-  }
-
-  @keyframes dialog-reveal {
-    from {
-      opacity: 0;
-      scale: var(--scale-overlay);
-    }
-    to {
-      opacity: 1;
-      scale: 1;
-    }
+  @keyframes results-reveal {
+    from { opacity: 0.72; }
+    to { opacity: 1; }
   }
 
   @keyframes page-reveal {
     from {
-      opacity: 0;
-      transform: translateY(8px);
+      opacity: 0.7;
+      translate: 0 8px;
     }
     to {
       opacity: 1;
-      transform: none;
+      translate: none;
     }
   }
 }
@@ -136,11 +109,52 @@
   @apply duration-(--duration-navigation) ease-(--ease-reveal) motion-reduce:transition-none;
 }
 
+@utility motion-press {
+  @apply motion-safe:transition-[background-color,border-color,color,opacity,scale] motion-control;
+  @apply motion-safe:active:scale-(--scale-pressed) motion-safe:active:duration-(--duration-press);
+}
+
+/* Enter once on insertion, then transition only the changed surface properties. */
+@utility motion-surface {
+  @apply motion-safe:starting:opacity-80 motion-safe:transition-[opacity,background-color,border-color,color,box-shadow];
+  @apply motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal);
+}
+
+@utility motion-link {
+  @apply motion-press has-[[data-navigation-pending]]:bg-primary-soft has-[[data-navigation-pending]]:text-primary;
+}
+
+/* A pending link can disappear with its menu. The root status also follows
+   programmatic transitions and stays mounted across workspace changes. */
+@utility motion-route-status {
+  @apply hidden opacity-0 motion-safe:transition-[opacity,display] motion-safe:transition-discrete motion-control;
+  @apply starting:opacity-0;
+  &[data-pending=true], body:has([data-navigation-pending]) & {
+    @apply block opacity-100 motion-safe:delay-(--delay-route-status);
+  }
+}
+
+/* Keep the modal in the top layer until its transitions finish. Reopening
+   during exit reverses the current transition from its actual position. */
+@utility motion-dialog {
+  @apply opacity-0 data-[open=true]:opacity-100 starting:open:opacity-0;
+  @apply motion-safe:transition-[opacity,scale,translate] motion-safe:duration-(--duration-overlay-exit);
+  @apply motion-safe:ease-(--ease-exit) motion-safe:data-[open=true]:ease-(--ease-reveal);
+  @apply motion-safe:data-[open=true]:duration-(--duration-dialog);
+  @apply backdrop:bg-transparent data-[open=true]:backdrop:bg-backdrop/16 starting:open:backdrop:bg-transparent;
+  @apply motion-safe:backdrop:transition-colors motion-safe:backdrop:duration-(--duration-overlay-exit);
+  @apply motion-safe:backdrop:ease-(--ease-exit) motion-safe:data-[open=true]:backdrop:ease-(--ease-reveal);
+  @apply motion-safe:data-[open=true]:backdrop:duration-(--duration-dialog);
+}
+
 /* Native popovers remain in the top layer through the discrete exit transition. */
 @utility motion-menu {
   @apply pointer-events-none opacity-0 open:pointer-events-auto open:opacity-100 starting:open:opacity-0;
   @apply motion-safe:scale-(--scale-overlay) motion-safe:open:scale-100 motion-safe:starting:open:scale-(--scale-overlay);
-  @apply motion-safe:transition-[opacity,scale,display,overlay] motion-safe:transition-discrete;
+  @apply motion-safe:transition-[opacity,scale,translate,display,overlay] motion-safe:transition-discrete;
+  @apply motion-safe:-translate-y-(--distance-overlay) motion-safe:open:translate-y-0 motion-safe:starting:open:-translate-y-(--distance-overlay);
+  @apply motion-safe:data-[placement=above]:translate-y-(--distance-overlay) motion-safe:data-[placement=above]:open:translate-y-0;
+  @apply motion-safe:starting:data-[placement=above]:open:translate-y-(--distance-overlay);
   @apply motion-safe:duration-(--duration-menu-exit) motion-safe:open:duration-(--duration-menu);
   @apply motion-safe:ease-(--ease-exit) motion-safe:open:ease-(--ease-reveal);
 }
@@ -149,14 +163,17 @@
 @utility motion-panel {
   @apply pointer-events-none opacity-0 data-[open=true]:pointer-events-auto data-[open=true]:opacity-100 starting:data-[open=true]:opacity-0;
   @apply motion-safe:scale-(--scale-overlay) motion-safe:data-[open=true]:scale-100 motion-safe:starting:data-[open=true]:scale-(--scale-overlay);
-  @apply motion-safe:transition-[opacity,scale,display] motion-safe:transition-discrete;
+  @apply motion-safe:transition-[opacity,scale,translate,display] motion-safe:transition-discrete;
+  @apply motion-safe:translate-y-(--distance-overlay) motion-safe:data-[open=true]:translate-y-0 motion-safe:starting:data-[open=true]:translate-y-(--distance-overlay);
+  @apply motion-safe:data-[placement=top]:-translate-y-(--distance-overlay) motion-safe:data-[placement=top]:data-[open=true]:translate-y-0;
+  @apply motion-safe:starting:data-[placement=top]:data-[open=true]:-translate-y-(--distance-overlay);
   @apply motion-safe:duration-(--duration-overlay-exit) motion-safe:data-[open=true]:duration-(--duration-dialog);
   @apply motion-safe:ease-(--ease-exit) motion-safe:data-[open=true]:ease-(--ease-reveal);
 }
 
 @layer base {
   html {
-    @apply scrollbar-thin scrollbar-thumb-accent scrollbar-track-accent-soft;
+    @apply scrollbar-thin scrollbar-thumb-scroll-thumb scrollbar-track-field;
     font-synthesis: none;
     -webkit-font-smoothing: antialiased;
   }
@@ -173,11 +190,11 @@
       }
 
       ::-webkit-scrollbar-track {
-        @apply rounded-full bg-accent-soft;
+        @apply rounded-full bg-field;
       }
 
       ::-webkit-scrollbar-thumb {
-        @apply rounded-full bg-accent;
+        @apply rounded-full bg-scroll-thumb;
       }
 
       ::-webkit-scrollbar-thumb:hover {

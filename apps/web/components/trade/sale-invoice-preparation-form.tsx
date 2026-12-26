@@ -1,8 +1,8 @@
 'use client';
 
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { DocumentTextIcon as FileTextIcon } from '@solar-icons/react/line-duotone/document-text';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
 
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';

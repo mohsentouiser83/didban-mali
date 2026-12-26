@@ -1,11 +1,11 @@
 'use client';
 
-import { ArchiveIcon } from '@phosphor-icons/react/dist/csr/Archive';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure';
+import { ArchiveIcon } from '@solar-icons/react/line-duotone/archive';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { LockIcon as LockSimpleIcon } from '@solar-icons/react/line-duotone/lock';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { StructureIcon as TreeStructureIcon } from '@solar-icons/react/line-duotone/structure';
 import { useState } from 'react';
 
 import { ChartAccountDialog } from '@/components/ledger/chart-account-dialog';

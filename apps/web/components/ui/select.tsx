@@ -1,12 +1,13 @@
 'use client';
 
-import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
-import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { AltArrowDownIcon as CaretDownIcon } from '@solar-icons/react/linear/alt-arrow-down';
+import { CheckIcon } from '@solar-icons/react/linear/check';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
 
 import { cn } from '@/lib/cn';
 
 import { controlClasses, SearchInput } from './field';
+import { useReveal } from './reveal';
 
 export type SelectOption = { value: string; label: string };
 export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'multiple' | 'size' | 'children'> & {
@@ -52,6 +53,7 @@ export function Select({ id, label, options, remote, placeholder, className, com
     ? [{ value: '', label: placeholder }, ...options]
     : options.filter(option => !required || option.value !== '');
   const current = choices.find(option => option.value === selected);
+  const selectionLabel = useReveal<HTMLSpanElement>(current?.label ?? prompt);
   const showMissing = missing && (!current || current.value === '');
   const searchable = Boolean(remote) || choices.length > 8;
   const filtered = remote
@@ -76,6 +78,7 @@ export function Select({ id, label, options, remote, placeholder, className, com
     const below = window.innerHeight - anchor.bottom - edge - gap;
     const above = anchor.top - edge - gap;
     const upward = below < 240 && above > below;
+    element.dataset.placement = upward ? 'above' : 'below';
     const width = Math.min(Math.max(anchor.width, compact ? 0 : 200), window.innerWidth - edge * 2);
     const preferredLeft = getComputedStyle(trigger.current!).direction === 'rtl' ? anchor.right - width : anchor.left;
     const left = Math.min(Math.max(edge, preferredLeft), window.innerWidth - width - edge);
@@ -117,7 +120,8 @@ export function Select({ id, label, options, remote, placeholder, className, com
     setHasOpened(true);
     setOpen(true);
     requestAnimationFrame(() => {
-      if (searchable) search.current?.focus();
+      if (!popup.current?.matches(':popover-open')) return;
+      if (searchable) search.current?.focus({ preventScroll: true });
       popup.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
     });
   }
@@ -165,12 +169,12 @@ export function Select({ id, label, options, remote, placeholder, className, com
       <button ref={trigger} id={controlId} type="button" role="combobox" aria-label={label}
         aria-expanded={open} aria-controls={listId} aria-activedescendant={open && !searchable ? activeId : undefined}
         aria-required={required || undefined} aria-invalid={invalid || showMissing || undefined} aria-describedby={[describedBy, showMissing && !invalid ? `${controlId}-required` : undefined].filter(Boolean).join(' ') || undefined} disabled={disabled}
-        className={cn(controlClasses, 'flex cursor-pointer items-center justify-between gap-2 text-start', compact && 'text-xs', open && 'border-primary bg-field-focus', className)}
+        className={cn(controlClasses, 'flex cursor-pointer items-center justify-between gap-2 text-start', compact && 'text-xs', className)}
         onClick={() => open ? close(true) : show()} onKeyDown={handleKey}
         data-initial-focus={('data-initial-focus' in props) ? true : undefined}>
         {triggerIcon && <span aria-hidden className="shrink-0 text-muted">{triggerIcon}</span>}
-        <span className={cn('min-w-0 flex-1 truncate', !current && 'text-muted')}>{current?.label ?? prompt}</span>
-        <CaretDownIcon aria-hidden size={16} className={cn('shrink-0 text-muted transition-transform motion-control', open && 'rotate-180')} />
+        <span ref={selectionLabel} className={cn('min-w-0 flex-1 truncate', !current && 'text-muted')}>{current?.label ?? prompt}</span>
+        <CaretDownIcon aria-hidden size={16} className={cn('shrink-0 text-muted motion-safe:transition-transform motion-control', open && 'rotate-180')} />
       </button>
       <select ref={native} tabIndex={-1} aria-hidden="true" className="sr-only pointer-events-none" name={name} form={form}
         value={current ? selected : ''} disabled={disabled} required={required} onChange={event => { setUncontrolled(event.target.value); setMissing(false); onChange?.(event); }} onBlur={onBlur}
@@ -191,17 +195,17 @@ export function Select({ id, label, options, remote, placeholder, className, com
         <div id={listId} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto overscroll-contain">
           {hasOpened && filtered.map((option, position) => <div key={option.value} id={`${listId}-${position}`} role="option" aria-selected={option.value === selected}
             onPointerMove={() => setActive(position)} onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}
-            className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-control py-2 leading-6 transition-colors motion-control', compact ? 'px-2 text-xs' : 'px-3 text-sm', position === index && 'bg-field-hover', option.value === selected && 'bg-primary-soft font-medium text-primary')}>
+            className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-control py-2 leading-6 motion-press', compact ? 'px-2 text-xs' : 'px-3 text-sm', position === index && 'bg-field-hover', option.value === selected && 'bg-primary-soft font-medium text-primary')}>
             <span className="min-w-0 flex-1 wrap-anywhere">{option.label}</span>
-            {option.value === selected ? <CheckIcon size={16} weight="bold" aria-hidden className="shrink-0" /> : null}
+            {option.value === selected ? <CheckIcon size={16} strokeWidth={2.25} aria-hidden className="shrink-0 motion-surface" /> : null}
           </div>)}
-          {remote?.loading ? <p role="status" className="px-3 py-2 text-sm text-muted">در حال دریافت…</p> : null}
-          {remote?.error ? <p role="alert" className="px-3 py-2 text-sm text-danger">{remote.error}</p> : null}
-          {hasOpened && !remote?.loading && !remote?.error && !filtered.length ? <p role="status" className="px-3 py-2 text-sm text-muted">گزینه‌ای یافت نشد.</p> : null}
+          {remote?.loading ? <p role="status" className="px-3 py-2 text-sm text-muted motion-surface">در حال دریافت…</p> : null}
+          {remote?.error ? <p role="alert" className="px-3 py-2 text-sm text-danger motion-surface">{remote.error}</p> : null}
+          {hasOpened && !remote?.loading && !remote?.error && !filtered.length ? <p role="status" className="px-3 py-2 text-sm text-muted motion-surface">گزینه‌ای یافت نشد.</p> : null}
         </div>
         {remote && (page > 0 || remote.more) && <div className="flex shrink-0 justify-between">
           {[-1, 1].map(step => <button key={step} type="button" disabled={remote.loading || (step < 0 ? !page : !remote.more)}
-            className="min-h-11 px-3 text-sm text-primary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary"
+            className="min-h-11 px-3 text-sm text-primary motion-press disabled:opacity-50 disabled:active:scale-100 focus-visible:outline-2 focus-visible:outline-primary"
             onClick={() => {
               setPage(page + step);
               setActive(0);

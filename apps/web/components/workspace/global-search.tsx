@@ -1,8 +1,8 @@
 'use client';
 
-import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
-import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
-import { useRouter } from 'next/navigation';
+import { MagnifierIcon as MagnifyingGlassIcon } from '@solar-icons/react/linear/magnifier';
+import { NotebookBookmarkIcon as NotebookIcon } from '@solar-icons/react/bold-duotone/notebook-bookmark';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useEffect, useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -104,7 +104,7 @@ export function GlobalSearch() {
           <div id={listId} role="listbox" aria-label="نتایج جست‌وجو" className="flex flex-col gap-1">
             {results.map((result, index) => (
               <div key={result.href} id={`${listId}-${index}`} role="option" aria-selected={index === active}
-                className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-3 py-2 transition-colors motion-control', index === active ? 'bg-primary-soft' : 'hover:bg-canvas')}
+                className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-3 py-2 motion-press', index === active ? 'bg-primary-soft' : 'hover:bg-field')}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => go(result.href)}>
                 {index >= pages.length ? <NotebookIcon size={18} className="shrink-0 text-primary" aria-hidden /> : null}
                 <span className="min-w-0">

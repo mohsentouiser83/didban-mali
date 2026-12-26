@@ -37,7 +37,7 @@ export function TransferReversalPanel({ transfer, onUpdated }: {
     </div>
     {reversals.loading ? <SkeletonRows rows={2} /> : reversals.error ? <ErrorState message={errorMessage(reversals.error)} action={<Button onClick={reversals.reload}>تلاش مجدد</Button>} /> :
       !reversals.data?.length ? <p className="text-sm text-muted">برگشتی ثبت نشده است.</p> :
-        reversals.data.map((reversal) => <div key={reversal.id} className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-canvas p-3">
+        reversals.data.map((reversal) => <div key={reversal.id} className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-surface p-3">
           <div className="grid gap-1"><span className="font-medium">{formatDate(reversal.document_date)}</span><p className="text-sm">{reversal.reason}</p></div>
           <div className="flex flex-wrap items-center gap-2"><Badge tone={reversal.dispatch_reversal.status === 'posted' ? 'success' : 'warning'}>
             {reversal.dispatch_reversal.status === 'posted' ? 'ثبت قطعی برگشت' : transfer.status === 'reversed' ? 'پیش‌نویس بدون اثر' : 'پیش‌نویس برگشت'}

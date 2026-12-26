@@ -1,17 +1,17 @@
 'use client';
 
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
-import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { IdentificationCardIcon } from '@phosphor-icons/react/dist/csr/IdentificationCard';
-import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
-import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
-import { PhoneIcon } from '@phosphor-icons/react/dist/csr/Phone';
-import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
-import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
-import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { CheckIcon } from '@solar-icons/react/linear/check';
+import { CoinsIcon } from '@solar-icons/react/line-duotone/coins';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { CardholderIcon as IdentificationCardIcon } from '@solar-icons/react/line-duotone/cardholder';
+import { LockIcon as LockSimpleIcon } from '@solar-icons/react/line-duotone/lock';
+import { MapPointIcon as MapPinIcon } from '@solar-icons/react/line-duotone/map-point';
+import { PhoneIcon } from '@solar-icons/react/line-duotone/phone';
+import { ShieldCheckIcon } from '@solar-icons/react/bold-duotone/shield-check';
+import { TextFormatIcon as TextAaIcon } from '@solar-icons/react/line-duotone/text-format';
+import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/user-rounded';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -339,7 +339,7 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
               ? 'دورهٔ مالی ساخته شده است؛ آغاز سال مالی دیگر تغییر نمی‌کند.'
               : 'سال مالی از روز اول این ماه شروع می‌شود و به نام سالی که در آن پایان می‌یابد نامیده می‌شود. پس از ساخت نخستین دورهٔ مالی تغییر نمی‌کند.'}
           </p>
-          <dl className="grid gap-1 rounded-control bg-canvas px-4 py-3 text-sm">
+          <dl className="grid gap-1 rounded-control border border-border bg-surface px-4 py-3 text-sm">
             <dt className="text-muted">سال مالی جاری</dt>
             <dd className="font-medium">
               {toPersianDigits(String(base.current_fiscal_year.name))} — از {formatDate(base.current_fiscal_year.start)} تا{' '}

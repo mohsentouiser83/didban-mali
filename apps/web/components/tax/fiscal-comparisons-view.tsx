@@ -1,19 +1,19 @@
 'use client';
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
-import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
-import { LinkBreakIcon } from '@phosphor-icons/react/dist/csr/LinkBreak';
-import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
-import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
-import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { CoinsIcon } from '@solar-icons/react/line-duotone/coins';
+import { DocumentTextIcon as FileTextIcon } from '@solar-icons/react/line-duotone/document-text';
+import { UnlinkIcon as LinkBreakIcon } from '@solar-icons/react/linear/unlink';
+import { MapPointIcon as MapPinIcon } from '@solar-icons/react/line-duotone/map-point';
+import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
+import { DangerCircleIcon as WarningCircleIcon } from '@solar-icons/react/line-duotone/danger-circle';
 import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { SectionTabs, TabContent } from '@/components/ui/section-tabs';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useState } from 'react';
 import { ChoiceField } from '@/components/ui/choice-field';
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { Button,ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';

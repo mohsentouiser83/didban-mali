@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { navigationCommands } from '@/components/workspace/global-search';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { cleanCommand, parseCopyRequest, workCommand, workLabels, type WorkKind } from '@/lib/assistant-commands';

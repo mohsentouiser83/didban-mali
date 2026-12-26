@@ -1,8 +1,8 @@
 'use client';
 
-import { CreditCardIcon } from '@phosphor-icons/react/dist/csr/CreditCard';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { useRouter } from 'next/navigation';
+import { CardIcon as CreditCardIcon } from '@solar-icons/react/line-duotone/card';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';

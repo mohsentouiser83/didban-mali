@@ -146,7 +146,7 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
       {options.length>1&&<Button variant="ghost" onClick={()=>setChosen(false)}>تغییر اقدام</Button>}
       {!context && journalAction && <TextField id="automation-journal-search" label="جست‌وجوی سند" value={search} onChange={(e) => { setSearch(e.target.value); setSourceId(''); }}/>}
       {loading ? <SkeletonRows rows={2}/> : loadError ? <ErrorState message={errorMessage(loadError)} action={<Button onClick={() => { journals.reload(); cases.reload(); invoices.reload(); }}>تلاش مجدد</Button>}/> :
-        context ? <div className="rounded-control bg-canvas p-3 text-sm"><p className="text-muted">منبع</p><p>{sourceLabel}</p></div> :
+        context ? <div className="rounded-control border border-border bg-surface p-3 text-sm"><p className="text-muted">منبع</p><p>{sourceLabel}</p></div> :
         <SelectField id="automation-source" label="منبع" required placeholder="انتخاب منبع" value={sourceId} error={form.fieldErrors.source} onChange={(e) => setSourceId(e.target.value)}
           options={sourceOptions}/>}
       {!context && !loading && !loadError && !sourceOptions.length && <p className="text-sm text-muted">منبع واجد شرایطی در دسترس نیست.</p>}

@@ -3,8 +3,8 @@ import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail'
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
-import { useRouter } from 'next/navigation';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';

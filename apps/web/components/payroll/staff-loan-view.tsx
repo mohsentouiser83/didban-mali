@@ -1,8 +1,8 @@
 'use client';
 import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
 import { Button,ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';

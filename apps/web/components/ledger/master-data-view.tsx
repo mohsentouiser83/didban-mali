@@ -1,19 +1,19 @@
 'use client';
 
-import { ArchiveIcon } from '@phosphor-icons/react/dist/csr/Archive';
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
-import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { PercentIcon } from '@phosphor-icons/react/dist/csr/Percent';
-import { BarcodeIcon } from '@phosphor-icons/react/dist/csr/Barcode';
+import { ArchiveIcon } from '@solar-icons/react/line-duotone/archive';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { UsersGroupRoundedIcon as UsersThreeIcon } from '@solar-icons/react/bold-duotone/users-group-rounded';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { DollarMinimalisticIcon as CurrencyCircleDollarIcon } from '@solar-icons/react/line-duotone/dollar-minimalistic';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { ListUnorderedIcon as ListBulletsIcon } from '@solar-icons/react/linear/list-unordered';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { PercentIcon } from '@solar-icons/react/linear/percent';
+import { BarcodeIcon } from '@solar-icons/react/line-duotone/barcode';
 import { ItemUnitField } from '@/components/inventory/item-unit-field';
-import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
+import { TextFormatIcon as TextAaIcon } from '@solar-icons/react/line-duotone/text-format';
 import { useState, type FormEvent } from 'react';
 
 import { CounterpartyFields, CounterpartyProfileDialog, emptyProfile, useCounterpartyProfile, validateProfile } from './counterparty-profile-dialog';

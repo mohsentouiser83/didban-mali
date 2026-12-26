@@ -1,11 +1,11 @@
 'use client';
 
-import { BuildingOfficeIcon } from '@phosphor-icons/react/dist/csr/BuildingOffice';
-import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
-import { EnvelopeSimpleIcon } from '@phosphor-icons/react/dist/csr/EnvelopeSimple';
-import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
-import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
-import { useRouter } from 'next/navigation';
+import { Buildings2Icon as BuildingOfficeIcon } from '@solar-icons/react/line-duotone/buildings-2';
+import { CheckIcon } from '@solar-icons/react/linear/check';
+import { LetterIcon as EnvelopeSimpleIcon } from '@solar-icons/react/line-duotone/letter';
+import { LockKeyholeIcon as LockKeyIcon } from '@solar-icons/react/line-duotone/lock-keyhole';
+import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/user-rounded';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

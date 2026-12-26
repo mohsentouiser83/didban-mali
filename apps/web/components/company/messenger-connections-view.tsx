@@ -1,8 +1,8 @@
 'use client';
 
-import { ChatCircleDotsIcon } from '@phosphor-icons/react/dist/csr/ChatCircleDots';
-import { CopyIcon } from '@phosphor-icons/react/dist/csr/Copy';
-import { LinkIcon } from '@phosphor-icons/react/dist/csr/Link';
+import { ChatRoundDotsIcon as ChatCircleDotsIcon } from '@solar-icons/react/bold-duotone/chat-round-dots';
+import { CopyIcon } from '@solar-icons/react/line-duotone/copy';
+import { LinkIcon } from '@solar-icons/react/linear/link';
 import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -76,8 +76,8 @@ export function MessengerConnectionsView() {
           <div className="flex items-center justify-between gap-3"><h2 className="flex items-center gap-2 text-base font-medium"><ChatCircleDotsIcon aria-hidden size={22} className="text-primary" />{channelLabels[channel]}</h2>
             <Badge tone={!configured ? 'neutral' : active ? 'success' : pending || showCode ? 'warning' : 'neutral'}>{!configured ? 'در دسترس نیست' : active ? 'متصل' : pending || showCode ? 'در انتظار تأیید' : 'متصل‌نشده'}</Badge>
           </div>
-          {active ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-panel bg-canvas p-3"><p className="text-sm">اتصال شخصی · {formatDateTime(active.confirmed_at!)}</p><Button variant="destructive" disabled={form.busy} onClick={() => { form.clearErrors(); setRevoking(active); }}>قطع اتصال</Button></div> : null}
-          {configured && showCode ? <div className="space-y-3 rounded-panel bg-canvas p-3">
+          {active ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-border bg-surface p-3"><p className="text-sm">اتصال شخصی · {formatDateTime(active.confirmed_at!)}</p><Button variant="destructive" disabled={form.busy} onClick={() => { form.clearErrors(); setRevoking(active); }}>قطع اتصال</Button></div> : null}
+          {configured && showCode ? <div className="space-y-3 rounded-panel border border-border bg-surface p-3">
             <p className="text-sm">کد یک‌بارمصرف را در گفت‌وگوی خصوصی ربات پیکربندی‌شدهٔ سازمان برای همین شرکت استفاده کنید.</p>
             <TextField id={`messenger-${channel}-token`} label="کد یک‌بارمصرف اتصال" value={local.token} ltr readOnly />
             <Button icon={<CopyIcon size={18} />} variant="secondary" onClick={() => copy(local.token)}>کپی کد اتصال</Button>

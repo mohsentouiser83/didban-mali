@@ -1,6 +1,6 @@
 'use client';
 
-import { WarehouseIcon } from '@phosphor-icons/react/dist/csr/Warehouse';
+import { BoxMinimalisticIcon as WarehouseIcon } from '@solar-icons/react/line-duotone/box-minimalistic';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';

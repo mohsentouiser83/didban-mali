@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { XIcon } from '@phosphor-icons/react/dist/csr/X';
+import { CloseIcon as XIcon } from '@solar-icons/react/linear/close';
 import { Button } from './button';
 import { cn } from '@/lib/cn';
 import { afterOverlayMotion, useOverlayPresence } from './overlay-presence';
@@ -36,6 +36,7 @@ export function Popover({ anchor, title, children, footer, onClose, width = 320,
       const below = window.innerHeight - rect.bottom - edge - gap;
       const above = rect.top - edge - gap;
       const upward = below < 300 && above > below;
+      popup.dataset.placement = upward ? 'above' : 'below';
       const rtl = getComputedStyle(anchor).direction === 'rtl';
       const center = rect.left + rect.width / 2;
       // End alignment puts the panel's inline-end edge under the trigger center.
@@ -57,7 +58,7 @@ export function Popover({ anchor, title, children, footer, onClose, width = 320,
     position();
     popup.addEventListener('toggle', toggle);
     popup.showPopover();
-    (popup.querySelector<HTMLElement>('input:not([type="hidden"]):not([aria-hidden="true"]), [role="combobox"]') ?? popup.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
+    (popup.querySelector<HTMLElement>('input:not([type="hidden"]):not([aria-hidden="true"]), [role="combobox"]') ?? popup.querySelector<HTMLElement>('button:not([disabled])'))?.focus({ preventScroll: true });
     window.addEventListener('resize', position);
     window.addEventListener('scroll', position, true);
     return () => {
@@ -65,7 +66,7 @@ export function Popover({ anchor, title, children, footer, onClose, width = 320,
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
       if (popup.matches(':popover-open')) popup.hidePopover();
-      if (anchor.isConnected && (!document.activeElement || popup.contains(document.activeElement) || document.activeElement === document.body)) anchor.focus();
+      if (anchor.isConnected && (!document.activeElement || popup.contains(document.activeElement) || document.activeElement === document.body)) anchor.focus({ preventScroll: true });
     };
   }, [anchor, width, align, visible]);
 

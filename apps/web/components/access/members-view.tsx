@@ -2,14 +2,14 @@
 
 import { TabContent } from '@/components/ui/section-tabs';
 
-import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye';
-import { EnvelopeSimpleIcon } from '@phosphor-icons/react/dist/csr/EnvelopeSimple';
-import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
-import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
-import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
-import { UserPlusIcon } from '@phosphor-icons/react/dist/csr/UserPlus';
-import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
-import { useRouter } from 'next/navigation';
+import { EyeIcon } from '@solar-icons/react/linear/eye';
+import { LetterIcon as EnvelopeSimpleIcon } from '@solar-icons/react/line-duotone/letter';
+import { ShieldCheckIcon } from '@solar-icons/react/bold-duotone/shield-check';
+import { LockKeyholeIcon as LockKeyIcon } from '@solar-icons/react/line-duotone/lock-keyhole';
+import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/user-rounded';
+import { UserPlusRoundedIcon as UserPlusIcon } from '@solar-icons/react/line-duotone/user-plus-rounded';
+import { UsersGroupRoundedIcon as UsersThreeIcon } from '@solar-icons/react/bold-duotone/users-group-rounded';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -91,7 +91,7 @@ export function MembersView() {
             </THead>
             <tbody>
               {!(members.data.length === 0) ? members.data.map((member) => (
-                <TR key={member.membership_id} detail={memberHref(member.membership_id)} className="hover:bg-canvas">
+                <TR key={member.membership_id} detail={memberHref(member.membership_id)} className="hover:bg-field">
                   <TD>
                     <span className="block font-medium">{member.display_name}</span>
                     <span dir="ltr" className="block text-xs text-muted">

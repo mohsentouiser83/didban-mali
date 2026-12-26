@@ -12,8 +12,8 @@ This specification is the sole design reference for the Didban Mali user interfa
 
 ### Art Direction
 
-- The December 19, 2026 visual baseline draws on the local KhoshHesab admin interface specification (`KhoshHesab/design.md`) and its shared interaction patterns. Apply its calm, compact workspace structure throughout Didban Mali using the Modern Navy palette approved on December 20, 2026.
-- Create hierarchy through typography, spacing, indentation, and quiet surface changes. Place page headings directly on the canvas. Use borderless white sections, tinted controls, and fine separators only where they communicate structure. Reserve shadows for floating menus, dialogs, drawers, and toasts.
+- The December 19, 2026 visual baseline draws on the local KhoshHesab admin interface specification (`KhoshHesab/design.md`) and its shared interaction patterns. Apply its calm, compact workspace structure throughout Didban Mali using the warm light palette approved on December 26, 2026.
+- Create hierarchy through typography, spacing, indentation, and quiet surface changes. Place page headings directly on the canvas. Use borderless ivory sections, tinted controls, and fine separators only where they communicate structure. Reserve shadows for floating menus, dialogs, drawers, and toasts.
 - Keep routine accounting screens dense and readable, with clear actions, restrained charts, and concise Persian labels. Group related information using spacing and softly tinted surfaces. Use shared primitives for both ready and loading states.
 - Apply the visual baseline to Didban Mali's own financial workflows, navigation, permissions, and evidence requirements throughout this specification.
 
@@ -23,24 +23,32 @@ This specification is the sole design reference for the Didban Mali user interfa
 
 | Role                     | Value     |
 | ------------------------ | --------- |
-| Canvas                   | `#F5F7FA` |
-| Primary surface          | `#FFFFFF` |
-| Primary text             | `#172B45` |
-| Supporting text          | `#526478` |
-| Border                   | `#DFE5ED` |
-| Brand and primary action | `#234E80` |
-| Primary action hover     | `#193B63` |
-| Soft brand surface       | `#E6EDF5` |
-| Analytical teal          | `#287985` |
-| Soft teal surface        | `#EAF4F5` |
-| Muted steel blue         | `#6B8EB4` |
-| Soft steel blue surface  | `#EEF3F8` |
-| Success                  | `#237B64` |
-| Warning                  | `#93631B` |
-| Error                    | `#B34B59` |
+| Canvas                   | `#FAF6ED` |
+| Primary surface          | `#FFFEFA` |
+| Input background         | `#FFFFFF` |
+| Input border             | `#74988E` |
+| Light mint feedback      | `#EDFAF3` |
+| Mint hover               | `#DDF5E9` |
+| Scrollbar thumb          | `#518D82` |
+| Primary text             | `#213934` |
+| Dialog and drawer backdrop | `#302C27` at 16% opacity |
+| Supporting text          | `#56665F` |
+| Border                   | `#E8E1D1` |
+| Primary action and text  | `#087569` |
+| Primary action hover     | `#066B60` |
+| Soft brand surface       | `#E0F3EC` |
+| Primary chart series     | `#087E70` |
+| Analytical green         | `#285C54` |
+| Soft analytical surface  | `#E9F2EE` |
+| Terracotta accent        | `#B55236` |
+| Soft accent surface      | `#FBE9DC` |
+| Success                  | `#2E714D` |
+| Warning                  | `#855710` |
+| Error                    | `#A33944` |
 
-- Use the approved Modern Navy theme with white navigation and content surfaces, neutral gray canvas, and deep navy text. Keep primary surfaces light and matte, borders subtle, and shadows reserved for distinguishing layers and actions. Define these values as semantic tokens and consume them through Tailwind.
-- Use navy for primary actions and selections, teal for selected analytical series such as the cash chart, and muted steel blue for secondary chart series and subtle interaction surfaces. Use primary text or navy on softly tinted surfaces. Keep success, warning, and error colors consistent. Use the 70/20/10 ratio as a guide to relative emphasis among the brand colors.
+- Use the warm light theme across the web application. Place ivory navigation and content surfaces on a cream canvas. Use dark green text, quiet borders, and matte surfaces. Define colors as semantic tokens and consume them through Tailwind and the shared chart renderer.
+- Use ivory for component surfaces, white for editable fields, and light mint for row feedback. Use teal for actions and focus, with mint for selected surfaces. Use the darker action color for small text on tinted backgrounds. Mix 10% of each status color with the primary surface for its soft background.
+- Start charts with teal. Use analytical green and terracotta for additional series. Use a single teal-to-green scale for ordered values in heatmaps and maps. Use thin lines and light fills for trends.
 
 ### Typography
 
@@ -65,11 +73,13 @@ This specification is the sole design reference for the Didban Mali user interfa
 - Center the content frame with a maximum width of 1600 px. Use horizontal gutters of 16 px below 640 px, 24 px from 640 through 1535 px, and 32 px at 1536 px and above. Use 16 px vertical padding on narrow screens and 20 px on larger screens, with 16 px between stacked sections and 8–12 px within related groups.
 - Use 150 ms control feedback, 180 ms simple content fades, and a 220 ms route entrance with 8 px vertical travel. Use 150 ms menu entrances and 120 ms exits, 210 ms dialog fade and scale entrances and 180 ms exits, and 220 ms drawer entrances and 180 ms exits. Animate sidebar changes over 200 ms. Centralize these timings in shared motion tokens.
 - Drive motion from real loading states, exact financial figures, and server-reported status. Honor reduced motion while preserving equivalent static feedback.
+- Start press feedback in 75 ms and return to rest over the standard control duration. Let tab indicators travel between selections, including wrapped RTL rows. Reverse overlay transitions from their current position. Use a short vertical entrance for changed metric values and keep the exact value visible.
+- Follow the pointer during widget moves and snap resizing to the supported grid. In a single-series line chart, move the marker and exact value label between recorded points. Preserve gaps, distinguish zero from missing data, and open available evidence on tap or keyboard activation. Keep motion free of halos and moving light.
 
 ### Icons and Interaction
 
-- Use consistent outline icons at an approximately 1.75 px stroke, 18 px for standard indicators, and 20 px for prominent controls. Use icons where they identify a task, control, status, or measure.
-- Use the primary color for active controls and relevant icons, the supporting text color for secondary indicators, semantic status colors for feedback, and white on solid primary surfaces where needed.
+- Use Solar icons by 480 Design. Use Bold Duotone for primary navigation and section identities, Line Duotone for field and detail indicators, and Linear for compact actions and directional controls. Use a 1.75 px stroke for line icons, 18 px for standard indicators, and 20 px for prominent controls.
+- Use the primary color for active controls and relevant icons, the supporting text color for secondary indicators, semantic status colors for feedback, and ivory on solid primary surfaces where needed.
 - Give buttons, navigation items, and options brief, consistent hover and pressed feedback. Reserve the pointer cursor for interactive surfaces. Exclude inactive conditional fields from the DOM and validation. Preserve the selector's focus when a conditional field appears.
 
 ## Experience Principles
@@ -95,6 +105,8 @@ This specification is the sole design reference for the Didban Mali user interfa
 ### Motion and Automatic Feedback
 
 - Give user interactions consistent animated feedback through shared motion tokens. Cover navigation, opening and closing components, button state changes, filter application, chart updates, and widget drag and resize. Start feedback when the interaction occurs and use the actual request state for pending and completed feedback.
+- Use the same press feedback for links, buttons, and menu options. Highlight the pending link and show a loading status at the bottom of the viewport when navigation is still pending after 180 ms. Reveal the destination when it commits. Keep the active tab indicator aligned with its previous selection when a route replaces the strip.
+- Move anchored menus from the trigger side, drawers from their opening edge, and centered dialogs around their center. Synchronize the backdrop with the dialog. Keep an exiting overlay inert until its transition finishes, then restore focus to the opener or its fallback.
 - Keep page transitions, step changes, selections, overlays, and loading-to-data transitions continuous and free of layout shifts. Coordinate simultaneous motion and preserve state across unrelated renders.
 - Use the same motion language for metric card entrances and genuine value changes.
 - Derive progress from actual server events. Use measured progress, actual wait times, and accurate financial figures. Keep the final number readable.
@@ -110,19 +122,19 @@ Shared components derive their appearance and behavior from the approved theme t
 
 | Variant     | Surface             | Use                               | UI example             |
 | ----------- | ------------------- | --------------------------------- | ---------------------- |
-| Primary     | Navy                | Main action for a form or section | «ذخیرهٔ سند»            |
-| Secondary   | Tinted field        | Peer or reversible action         | «انصراف», «خروجی اکسل» |
-| Soft        | Soft navy           | Supporting action                 | «پیش‌نمایش گزارش»      |
+| Primary     | Teal                | Main action for a form or section | «ذخیرهٔ سند»            |
+| Secondary   | Soft brand surface  | Peer or reversible action         | «انصراف», «خروجی اکسل» |
+| Soft        | Soft mint           | Supporting action                 | «پیش‌نمایش گزارش»      |
 | Destructive | Danger outline      | Deletion or sensitive reversal    | «حذف پیش‌نویس»         |
 
-- Use solid primary buttons for main actions, tinted field surfaces for secondary actions, and a danger outline for destructive actions. Use transparent primary-text ghost controls for compact contextual actions such as close, search, and navigation, with visible hover and focus feedback. Keep `TruncatedText` as clickable inline text with its text styling.
+- Use solid primary buttons for main actions, soft brand surfaces for secondary actions, and a danger outline for destructive actions. Use transparent primary-text ghost controls for compact contextual actions such as close, search, and navigation, with visible hover and focus feedback. Keep `TruncatedText` as clickable inline text with its text styling.
 - Give each form or drawer one clear primary action. Put the submit or save action on a dedicated row spanning the form or drawer footer.
 - Provide targets of at least 44 × 44 px. Give icon-only buttons, including close and row menu controls, accessible names. Provide distinct hover, focus, pressed, busy, and disabled feedback.
 - Keep the button width stable during submission, show the actual state with a label such as «در حال ذخیره», and prevent duplicate submissions. On failure, keep the form open with the entered values and show the error in context.
 
 ### Field and Input (`Field` and `Input`)
 
-- Use shared borderless fields tinted with the Didban Mali semantic surface and status colors, with matching hover, focus, invalid, and disabled states. Keep an accessible focus indicator and use a visible control boundary where needed. Give each field a persistent label. Mark required fields as described in [Fields and Icons](#fields-and-icons).
+- Use white fields with a thin green boundary. Emphasize the border in primary teal on hover, focus, and expanded selection. Keep the keyboard focus indicator, danger feedback for invalid values, and cream disabled surface. Give each field a persistent label. Mark required fields as described in [Fields and Icons](#fields-and-icons).
 - Show a specific validation message below the affected control and associate the message with the control for assistive technology. For example, «تاریخ سررسید را وارد کنید». After an invalid submission, focus the first field with an error.
 - Follow the [amount grouping rules](#amount-grouping), show the unit explicitly, and preserve the raw value at full precision. Keep empty values distinct from zero. Use the shared Jalali date picker and preserve the correct reading direction for identifiers.
 
@@ -177,7 +189,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 ### Drawers
 
 - Give every drawer a polished visual treatment and a clear, practical interaction flow. Use precise hierarchy, typography, spacing, consistent icons, subtle surfaces, and purposeful motion. Keep financial information readable and tasks fast.
-- Anchor record drawers to the inline end (left in RTL). Use full viewport width below 768 px, 640 px at tablet widths, and approximately 52% of the viewport constrained to 640–800 px on desktop. Use a fixed white header, scrollable body, and fixed action footer. Keep errors and required previews with the form.
+- Anchor record drawers to the inline end (left in RTL). Use full viewport width below 768 px, 640 px at tablet widths, and approximately 52% of the viewport constrained to 640–800 px on desktop. Use a fixed ivory header, scrollable body, and fixed action footer. Keep errors and required previews with the form.
 - Expose content directly in clearly grouped, static sections with a consistent hierarchy. Keep required information and fields visible.
 - When a task's volume or complexity exceeds a drawer's capacity, reassess the workflow and move it to an appropriate surface.
 - Apply these principles to every drawer, and implement and test each drawer.
@@ -188,7 +200,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 - Align read-only fields at the shared 64 px height in drawers, dialogs, and forms. Keep corresponding fields in the same order and position in side-by-side comparisons. Keep subsequent rows aligned when display values are long.
 - Give controls of the same type a consistent height: 44 px for single-line controls and 24 px for short labels. Keep editable multiline text, validation errors, sensitive confirmation copy, and limitations that affect financial results fully readable.
 - Truncate long display values, including journal descriptions and file names, with an ellipsis. Offer the full text through the shared tooltip on mouse, keyboard, and touch when the value is visibly truncated. Keep the tooltip trigger free of nested interactive controls.
-- Give every drawer field a meaningful icon from the existing icon library, including editable inputs and read-only details. Use consistent size, stroke, placement, and color in RTL layouts.
+- Give every drawer field a meaningful Solar icon, including editable inputs and read-only details. Use consistent size, stroke, placement, and color in RTL layouts.
 - Keep visible field labels and hide decorative icons from assistive technology when they duplicate the label. Implement the pattern in shared components.
 
 ### Dialogs and Modals
@@ -220,7 +232,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 
 ### Shared Tables
 
-- Use a white 12 px-radius list surface, a lightly tinted column header, subtle horizontal row dividers, and a canvas-tinted hover and focus state. Keep the primary identifier column at the right edge in RTL and visible during horizontal scrolling. Preserve the toolbar, filters, pagination, and list position when opening and closing details.
+- Use an ivory 12 px-radius list surface, primary teal column headers with ivory text and icons, subtle horizontal row dividers, and light mint row hover and focus states. Show active header controls in teal on ivory. Keep the primary identifier column at the right edge in RTL and visible during horizontal scrolling. Preserve the toolbar, filters, pagination, and list position when opening and closing details.
 - Use a shared table component throughout the project, with consistent headers, filtering, sorting, pagination, selection, and row actions. Each module defines the columns and controls relevant to the table's task and data.
 - Use headings and column order appropriate to the task. Display amounts with explicit units and aligned numerals. Distinguish zero from unavailable values. Sort amounts, numbers, and dates by their underlying values.
 - Use the shared selection and batch-action controls in tables that support a common operation across multiple rows. Put actions for an individual record in its row menu.
@@ -258,7 +270,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 
 - Put a row's actions in the shared horizontal ellipsis menu in a compact actions column, including when only one action such as Edit or View is available. Display individual action labels inside the menu. Show the trigger only on rows with an available action.
 - Use the compact 28 px shared ellipsis trigger on desktop and a minimum 44 × 44 px touch target on mobile or coarse-pointer devices. Give the trigger an accessible name. Anchor the menu to the button in RTL and reposition it at viewport edges. Use concise Persian labels and right-aligned icons. Keep the trigger and menu independent of data column widths and composition.
-- Use the approved white surface, `border`, panel radius, `shadow-overlay`, and IRANYekanX text. Use navy icons on `primary-soft` and the semantic danger token for destructive actions. Follow shared motion and reduced-motion preferences.
+- Use the approved ivory surface, `border`, panel radius, `shadow-overlay`, and IRANYekanX text. Use teal icons on `primary-soft` and the semantic danger token for destructive actions. Follow shared motion and reduced-motion preferences.
 - Open the menu by click, touch, or keyboard. Arrow keys move between items. Escape closes the menu and returns focus. Apply permissions, disabled states, destructive confirmation, and the chosen action surface within the row action workflow.
 
 ### Excel Imports and Data Synchronization
@@ -271,7 +283,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 
 ### Metrics and Financial Charts
 
-- Group related headline metrics in a single borderless white surface with an adaptive grid of at least 224 px per column where space permits. Stack on narrow mobile screens. Place date controls on the canvas beside the title and group material filters together. Use neighboring white chart panels on wide screens and stack them when needed. Use restrained gridlines, thin series lines, and light fills. Use shared metric card and chart components and approved theme tokens across dashboards and reports.
+- Group related headline metrics in a single borderless ivory surface with an adaptive grid of at least 224 px per column where space permits. Stack on narrow mobile screens. Place date controls on the canvas beside the title and group material filters together. Use neighboring ivory chart panels on wide screens and stack them when needed. Use restrained gridlines, thin series lines, and light fills. Use shared metric card and chart components and approved theme tokens across dashboards and reports.
 - Show the metric name, value, unit, and period. Show percentage change when the comparison period is identified and comparable.
 - Use line charts for trends and bar charts for comparisons across categories. Make exact values available by mouse, touch, and keyboard.
 - Show unavailable values as gaps in time series and show actual zeros as zero. Use a dashed line and the label «پیش‌بینی» for forecast series.
@@ -342,8 +354,8 @@ Use shared RTL print layouts for Persian invoices, journals, and reports. Identi
 
 ### Navigation and Settings
 
-- Keep the active company and period visible in a sticky white header with a subtle lower divider. Use a single 64 px row from 768 px and a two-row 104 px header below it, with mobile navigation opening from the right. Use a white right-side sidebar beneath the header, with borderless groups, 220 px expanded width from 768 px, 236 px from 1024 px, and a 64 px compact mode with accessible names and tooltips. Highlight the current route using a rounded primary tint and medium-weight primary text. Global search returns only authorized routes and records.
-- Open global search from the header in a centered, scrollable white dialog up to 672 px wide. Group authorized results by type, show relevant company and record context, autofocus the input, support arrow keys and Enter, and restore the trigger focus on Escape.
+- Keep the active company and period visible in a sticky ivory header with a subtle lower divider. Use a single 64 px row from 768 px and a two-row 104 px header below it, with mobile navigation opening from the right. Use an ivory right-side sidebar beneath the header, with borderless groups, 220 px expanded width from 768 px, 236 px from 1024 px, and a 64 px compact mode with accessible names and tooltips. Highlight the current route using a rounded primary tint and medium-weight primary text. Global search returns only authorized routes and records.
+- Open global search from the header in a centered, scrollable ivory dialog up to 672 px wide. Group authorized results by type, show relevant company and record context, autofocus the input, support arrow keys and Enter, and restore the trigger focus on Escape.
 - Approved December 22, 2026. Use shared tabs for sibling views and content sections throughout the product, including settings, dialogs and drawers. Extend the horizontal divider beneath every tab strip across the full available width of its containing section, including nested tab strips, at all viewport sizes. Keep the primary active indicator directly beneath the selected tab. Use RTL keyboard navigation, focus feedback, and responsive layout. Keep Select for form values and report calculation inputs. Preserve dedicated authorized routes for independent workflows and avoid duplicating unrelated navigation as page action buttons.
 - Approved December 22, 2026. Across all modules and settings, omit dedicated return-to-list buttons and links from record and report detail pages, including the page header and detail sections. This applies to labels such as «فهرست اسناد», «فهرست فاکتورها», «فهرست گزارش‌ها» and «بازگشت به فهرست», and to equivalent links named after the parent register. Use the existing sidebar, settings navigation or normal browser navigation to return to the list. Keep contextual actions and links to specific related records and evidence.
 - Show the authorized treasury workflows under «دریافت و پرداخت». Keep authorized routes searchable and directly addressable.
@@ -440,3 +452,13 @@ When running these examples, record accessibility, keyboard, touch, narrow-width
 | December 24, 2026 | Approved four sidebar entries for Receipts and Payments in place of the December 21 layout. Superseded for the settlement group by D65. |
 | December 24, 2026 | D65 replaces the four settlement tabs with two direct lists for open balances and settlement documents. Keep the three other treasury entries. |
 | December 24, 2026 | D66 separates Banking from Receipts and Payments. Replace the five cash operation views with a filterable list and use two tabs per remaining banking group. |
+| December 26, 2026 | Approved the first warm light dashboard palette for the web theme. Use cream, ivory, dark green, teal, mint, and terracotta across the application, with a plain teal chart line. This decision covers theme colors and their semantic roles. |
+| December 26, 2026 | Approved the first light dashboard's tactile motion across the web application. Use short, responsive transitions for controls, navigation, overlays, results, metrics, and charts, without halos or moving light. |
+| December 26, 2026 | Extended the shared motion pattern across navigation and user interactions, including route changes, nested overlays, anchored menus, drawers, and focus restoration. |
+| December 26, 2026 | Approved replacing the web icon library. Use Solar across the application with two-tone section icons and linear controls. |
+| December 26, 2026 | Refined web component backgrounds to reduce gray tones. Use warm cream for summaries and mint for controls and table feedback. |
+| December 26, 2026 | Use ivory for statistics and report metrics, with mint behind metric icons and a light mint hover state on cards. |
+| December 26, 2026 | Extended ivory surfaces to web components and applied the primary teal to table column headers, including pinned columns. |
+| December 26, 2026 | Unified motion across shared components. Fade newly inserted surfaces in over 180 ms, use the shared press timing for controls, and reveal changed selections and amounts in place. Keep static feedback for reduced motion. |
+| December 26, 2026 | Refined editable fields across the web application. Use a white background and a green boundary, with primary teal feedback on interaction. |
+| December 26, 2026 | Use a warm neutral backdrop at 16% opacity behind dialogs and drawers to soften the page while keeping its colors readable. |

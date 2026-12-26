@@ -1,11 +1,11 @@
 'use client';
 
-import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { CircleHalfIcon } from '@phosphor-icons/react/dist/csr/CircleHalf';
-import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { TransferHorizontalIcon as ArrowsLeftRightIcon } from '@solar-icons/react/linear/transfer-horizontal';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { ContrastIcon as CircleHalfIcon } from '@solar-icons/react/line-duotone/contrast';
+import { DangerCircleIcon as WarningCircleIcon } from '@solar-icons/react/line-duotone/danger-circle';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';

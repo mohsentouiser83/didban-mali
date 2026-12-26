@@ -1,11 +1,11 @@
 'use client';
 
-import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { ListNumbersIcon } from '@phosphor-icons/react/dist/csr/ListNumbers';
-import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { CheckIcon } from '@solar-icons/react/linear/check';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { ListOrderedIcon as ListNumbersIcon } from '@solar-icons/react/linear/list-ordered';
+import { LockIcon as LockSimpleIcon } from '@solar-icons/react/line-duotone/lock';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
 import { useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -260,7 +260,7 @@ function EditSeriesDialog({
           onChange={(event) => setDigits(event.target.value)}
           error={fieldErrors.digits}
         />
-        {series && <div className="rounded-control bg-canvas px-4 py-3 text-sm" aria-live="polite">
+        {series && <div className="rounded-control border border-border bg-surface px-4 py-3 text-sm" aria-live="polite">
           <span className="text-muted">نمونهٔ شمارهٔ بعدی: </span>
           <span dir="ltr" className="font-mono font-medium">
             {preview(prefix, series.fiscal_year, digitCount || series.digits, series.last_number + 1)}

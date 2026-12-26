@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
+import { CalendarMarkIcon as CalendarDotsIcon } from '@solar-icons/react/line-duotone/calendar-mark';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 

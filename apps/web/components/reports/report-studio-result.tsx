@@ -61,7 +61,7 @@ export function StudioResult({ report, definition, capture, onEvidence, actions,
           const widget = definition.widgets[index];
           const placement = widgetGridStyle(widget, columnsCount);
           return <section key={index} aria-label={section.label} className="min-w-0 p-1 lg:[grid-column:var(--widget-column)] lg:[grid-row:var(--widget-row)]" style={{ '--widget-column': placement.gridColumn, '--widget-row': placement.gridRow ?? 'auto' } as React.CSSProperties}>
-            <div className={`h-full min-w-0 rounded-panel bg-canvas p-3 space-y-2 ${widget.placement?.row_span === 3 ? 'lg:min-h-[640px]' : widget.placement?.row_span === 2 ? 'lg:min-h-[480px]' : ''}`}>
+            <div className={`h-full min-w-0 rounded-panel border border-border bg-surface p-3 space-y-2 motion-surface ${widget.placement?.row_span === 3 ? 'lg:min-h-[640px]' : widget.placement?.row_span === 2 ? 'lg:min-h-[480px]' : ''}`}>
             <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-medium">{section.label}</h3>{onEvidence ? <Button icon={detailIcon('evidence')} variant="soft" onClick={() => onEvidence({ widget: index })}>شواهد بخش</Button> : null}</div>
             <StudioSectionContent report={report} definition={definition} capture={capture} onEvidence={onEvidence} actions={actions} index={index} />
           </div></section>;

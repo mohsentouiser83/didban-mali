@@ -1,10 +1,10 @@
 'use client';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { LinkBreakIcon } from '@phosphor-icons/react/dist/csr/LinkBreak';
-import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
-import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { UnlinkIcon as LinkBreakIcon } from '@solar-icons/react/linear/unlink';
+import { ChecklistIcon as ListChecksIcon } from '@solar-icons/react/linear/checklist';
+import { DangerCircleIcon as WarningCircleIcon } from '@solar-icons/react/line-duotone/danger-circle';
 import { useState } from 'react';
-import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
+import { TransferHorizontalIcon as ArrowsLeftRightIcon } from '@solar-icons/react/linear/transfer-horizontal';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';

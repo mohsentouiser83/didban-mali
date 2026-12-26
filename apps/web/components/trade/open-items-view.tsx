@@ -1,12 +1,12 @@
 'use client';
 
-import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowDownLeft';
-import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowUpRight';
-import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
-import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
-import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
+import { ArrowLeftDownIcon as ArrowDownLeftIcon } from '@solar-icons/react/linear/arrow-left-down';
+import { ArrowRightUpIcon as ArrowUpRightIcon } from '@solar-icons/react/linear/arrow-right-up';
+import { ClockCircleIcon as ClockIcon } from '@solar-icons/react/line-duotone/clock-circle';
+import { ListUnorderedIcon as ListBulletsIcon } from '@solar-icons/react/linear/list-unordered';
+import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-duotone/users-group-two-rounded';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
-import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
+import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
 import { useState } from 'react';
 import { useOpenItemsRegister } from '@/hooks/use-settlement-registers';
 import { DialogPresence } from '@/components/ui/dialog';

@@ -1,13 +1,13 @@
 'use client';
-import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
-import { HourglassIcon } from '@phosphor-icons/react/dist/csr/Hourglass';
-import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
-import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
+import { CalendarMarkIcon as CalendarDotsIcon } from '@solar-icons/react/line-duotone/calendar-mark';
+import { HourglassIcon } from '@solar-icons/react/line-duotone/hourglass';
+import { VerifiedCheckIcon as SealCheckIcon } from '@solar-icons/react/line-duotone/verified-check';
+import { LayersIcon as StackIcon } from '@solar-icons/react/line-duotone/layers';
 import { DetailActions, detailIcon } from '@/components/ui/detail';
 import { TableDownloadMenu } from '@/components/ui/workbook-export-link';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
+import { DocumentTextIcon as FileTextIcon } from '@solar-icons/react/line-duotone/document-text';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
@@ -38,7 +38,7 @@ function DeductionTable({snapshot,actions}:{snapshot:DeductionSnapshot;actions?:
   const columns=Object.keys(snapshot.totals);
   return <div className="grid gap-3"><p className="text-sm text-muted">{formatDate(snapshot.start_date)} تا {formatDate(snapshot.end_date)}</p>
     {snapshot.pending_slip_ids.length>0&&<p className="rounded-control bg-warning-soft p-3 text-warning text-sm">{toPersianDigits(String(snapshot.pending_slip_ids.length))} فیش در انتظار ثبت قطعی است.</p>}
-    {snapshot.rows.length>0&&<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{columns.map(key=><div key={key} className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">{labels[key]??key}</p><p className="font-medium">{formatOrderAmount(snapshot.totals[key])}</p></div>)}</div>}
+    {snapshot.rows.length>0&&<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{columns.map(key=><div key={key} className="rounded-control border border-border bg-surface p-3"><p className="text-sm text-muted">{labels[key]??key}</p><p className="font-medium">{formatOrderAmount(snapshot.totals[key])}</p></div>)}</div>}
     <Table caption="اقلام فهرست کسورات" actions={actions} searchScope="all" emptyContent={<EmptyState icon={<FileTextIcon size={40}/>} title="فیش ثبت قطعی برای این محدوده یافت نشد"/>} className="[&_table]:min-w-[700px]"><THead><tr><TH>کارمند و کد</TH>{columns.map(key=><TH key={key}>{labels[key]??key}</TH>)}<TH>سند و نسخه</TH></tr></THead><tbody>{snapshot.rows.map(row=><TR key={row.journal_id} detail={`/companies/${id}/journals/${row.journal_id}`}><TD>{row.employee_name}<p className="text-xs text-muted"><bdi>{row.employee_code}</bdi></p></TD>{columns.map(key=><TD key={key}>{formatOrderAmount(String(row[key]??'0'))}</TD>)}<TD><TableDataLink href={`/companies/${id}/journals/${row.journal_id}`}>مشاهده نسخه {toPersianDigits(String(row.journal_version))}</TableDataLink></TD></TR>)}</tbody></Table>
   </div>;
 }

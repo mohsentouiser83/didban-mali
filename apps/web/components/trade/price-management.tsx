@@ -1,6 +1,6 @@
 'use client';
 
-import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
+import { TagIcon } from '@solar-icons/react/line-duotone/tag';
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';

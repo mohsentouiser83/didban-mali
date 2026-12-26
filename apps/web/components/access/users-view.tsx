@@ -1,12 +1,12 @@
 'use client';
 
-import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
-import { EnvelopeSimpleIcon } from '@phosphor-icons/react/dist/csr/EnvelopeSimple';
-import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
-import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
-import { UserPlusIcon } from '@phosphor-icons/react/dist/csr/UserPlus';
-import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
-import Link from 'next/link';
+import { ArrowRightIcon } from '@solar-icons/react/linear/arrow-right';
+import { LetterIcon as EnvelopeSimpleIcon } from '@solar-icons/react/line-duotone/letter';
+import { LockKeyholeIcon as LockKeyIcon } from '@solar-icons/react/line-duotone/lock-keyhole';
+import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/user-rounded';
+import { UserPlusRoundedIcon as UserPlusIcon } from '@solar-icons/react/line-duotone/user-plus-rounded';
+import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-duotone/users-group-two-rounded';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -43,7 +43,7 @@ export function UsersView() {
           <>
             <Link
               href="/"
-              className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium transition-colors motion-control hover:border-accent hover:bg-accent-soft"
+              className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium motion-safe:transition-colors motion-control hover:border-accent hover:bg-accent-soft"
             >
               <ArrowRightIcon aria-hidden size={16} />
               شرکت‌ها

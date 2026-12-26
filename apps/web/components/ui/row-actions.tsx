@@ -1,21 +1,21 @@
 'use client';
 
-import Link from 'next/link';
-import { ArrowClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowClockwise';
-import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/csr/ArrowSquareOut';
-import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { CircleNotchIcon } from '@phosphor-icons/react/dist/csr/CircleNotch';
-import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
-import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
-import { DotsThreeIcon } from '@phosphor-icons/react/dist/csr/DotsThree';
-import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye';
-import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
-import { LockOpenIcon } from '@phosphor-icons/react/dist/csr/LockOpen';
-import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { XCircleIcon } from '@phosphor-icons/react/dist/csr/XCircle';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
+import { RefreshIcon as ArrowClockwiseIcon } from '@solar-icons/react/linear/refresh';
+import { SquareShareLineIcon as ArrowSquareOutIcon } from '@solar-icons/react/linear/square-share-line';
+import { TransferHorizontalIcon as ArrowsLeftRightIcon } from '@solar-icons/react/linear/transfer-horizontal';
+import { CheckCircleIcon } from '@solar-icons/react/linear/check-circle';
+import { LoaderIcon as CircleNotchIcon } from '@solar-icons/react/linear/loader';
+import { ClipboardTextIcon } from '@solar-icons/react/linear/clipboard-text';
+import { HistoryIcon as ClockCounterClockwiseIcon } from '@solar-icons/react/linear/history';
+import { MenuDotsIcon as DotsThreeIcon } from '@solar-icons/react/bold/menu-dots';
+import { EyeIcon } from '@solar-icons/react/linear/eye';
+import { SettingsIcon as GearSixIcon } from '@solar-icons/react/linear/settings';
+import { LockUnlockedIcon as LockOpenIcon } from '@solar-icons/react/linear/lock-unlocked';
+import { MagnifierIcon as MagnifyingGlassIcon } from '@solar-icons/react/linear/magnifier';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { CloseCircleIcon as XCircleIcon } from '@solar-icons/react/linear/close-circle';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
@@ -82,6 +82,7 @@ export function RowActions({ label, actions, triggerId }: { label: string; actio
     const left = Math.min(Math.max(preferredLeft, EDGE), window.innerWidth - width - EDGE);
     const below = anchor.bottom + GAP;
     const upward = below + height > window.innerHeight - EDGE;
+    menu.dataset.placement = upward ? 'above' : 'below';
     const top = upward ? Math.max(anchor.top - GAP - height, EDGE) : below;
     const origin = Math.min(Math.max(0, anchor.left + anchor.width / 2 - left), width);
     Object.assign(menu.style, { top: `${top}px`, left: `${left}px`, right: 'auto', bottom: 'auto', transformOrigin: `${origin}px ${upward ? 'bottom' : 'top'}` });
@@ -154,7 +155,7 @@ export function RowActions({ label, actions, triggerId }: { label: string; actio
           }
         }}
       >
-        {actions.some(action => action.busy) ? <CircleNotchIcon size={16} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <DotsThreeIcon size={16} weight="bold" aria-hidden />}
+        {actions.some(action => action.busy) ? <CircleNotchIcon size={16} aria-hidden className="motion-safe:animate-spin" /> : <DotsThreeIcon size={16} aria-hidden />}
       </button>
       <div
         ref={menuRef}
@@ -172,14 +173,14 @@ export function RowActions({ label, actions, triggerId }: { label: string; actio
           const disabled = action.disabled || action.busy;
           const className = cn(
             'flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-start text-sm',
-            'transition-colors motion-control',
+            'motion-press disabled:active:scale-100',
             'hover:bg-primary-soft focus-visible:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-55',
             action.destructive ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft' : null,
           );
           const content = <>
-            <span aria-hidden className={cn('flex size-7 shrink-0 items-center justify-center rounded-control',
+            <span aria-hidden className={cn('flex size-7 shrink-0 items-center justify-center rounded-control motion-surface',
               action.destructive ? 'bg-danger-soft text-danger' : 'bg-primary-soft text-primary')}>
-              {action.busy ? <CircleNotchIcon size={16} className="animate-spin motion-reduce:animate-none" /> : action.icon ?? defaultActionIcon(action)}
+              {action.busy ? <CircleNotchIcon size={16} className="motion-safe:animate-spin" /> : action.icon ?? defaultActionIcon(action)}
             </span>
             <span>{action.label}</span>
           </>;

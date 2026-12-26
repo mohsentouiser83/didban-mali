@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useToast } from '@/components/ui/toast';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { fixedAssetsApi } from '@/lib/api/fixed-assets';

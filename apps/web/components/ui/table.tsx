@@ -1,25 +1,26 @@
 'use client';
 
-import { ArrowsDownUpIcon } from '@phosphor-icons/react/dist/csr/ArrowsDownUp';
-import { ArrowDownIcon } from '@phosphor-icons/react/dist/csr/ArrowDown';
-import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
-import { CaretDoubleDownIcon } from '@phosphor-icons/react/dist/csr/CaretDoubleDown';
-import { CaretDoubleUpIcon } from '@phosphor-icons/react/dist/csr/CaretDoubleUp';
-import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
-import { CaretRightIcon } from '@phosphor-icons/react/dist/csr/CaretRight';
-import { BookmarkSimpleIcon } from '@phosphor-icons/react/dist/csr/BookmarkSimple';
-import { ColumnsIcon } from '@phosphor-icons/react/dist/csr/Columns';
-import { CornersInIcon } from '@phosphor-icons/react/dist/csr/CornersIn';
-import { CornersOutIcon } from '@phosphor-icons/react/dist/csr/CornersOut';
-import { FunnelSimpleIcon } from '@phosphor-icons/react/dist/csr/FunnelSimple';
-import { PushPinIcon } from '@phosphor-icons/react/dist/csr/PushPin';
-import { XIcon } from '@phosphor-icons/react/dist/csr/X';
+import { SortVerticalIcon as ArrowsDownUpIcon } from '@solar-icons/react/linear/sort-vertical';
+import { ArrowDownIcon } from '@solar-icons/react/linear/arrow-down';
+import { ArrowUpIcon } from '@solar-icons/react/linear/arrow-up';
+import { DoubleAltArrowDownIcon as CaretDoubleDownIcon } from '@solar-icons/react/linear/double-alt-arrow-down';
+import { DoubleAltArrowUpIcon as CaretDoubleUpIcon } from '@solar-icons/react/linear/double-alt-arrow-up';
+import { AltArrowLeftIcon as CaretLeftIcon } from '@solar-icons/react/linear/alt-arrow-left';
+import { AltArrowRightIcon as CaretRightIcon } from '@solar-icons/react/linear/alt-arrow-right';
+import { BookmarkIcon as BookmarkSimpleIcon } from '@solar-icons/react/line-duotone/bookmark';
+import { Columns2Icon as ColumnsIcon } from '@solar-icons/react/line-duotone/columns-2';
+import { MinimizeIcon as CornersInIcon } from '@solar-icons/react/linear/minimize';
+import { MaximizeIcon as CornersOutIcon } from '@solar-icons/react/linear/maximize';
+import { FilterIcon as FunnelSimpleIcon } from '@solar-icons/react/linear/filter';
+import { PinIcon as PushPinIcon } from '@solar-icons/react/linear/pin';
+import { CloseIcon as XIcon } from '@solar-icons/react/linear/close';
 import { cloneElement, useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes, type PointerEvent as ReactPointerEvent } from 'react';
 import { cn } from '@/lib/cn';
 import { rowNumber } from '@/lib/assistant-commands';
 import { useLiveForm } from '@/hooks/use-live-form';
 import { useOptionalCompany } from '@/components/workspace/company-access-provider';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { Button } from './button';
 import { EmptyState } from './states';
 import { ListStatistics, type RowStatistics } from './list-statistics';
@@ -29,6 +30,7 @@ import { toPersianDigits } from '@/lib/format';
 import { Dialog } from './dialog';
 import { OverlayPresence } from './overlay-presence';
 import { Popover } from './popover';
+import { useReveal } from './reveal';
 import { SearchInput, TextField } from './field';
 import { CheckboxField, SelectField } from './selection';
 import { CompactToolButton, TableExchangeSlot, TableToolButton, TableToolGroup, TableToolbarScope, useTableExchangeScope } from './table-tools';
@@ -63,10 +65,10 @@ function TableContent({ caption, children, className, stickyFirstColumn = false,
     const cells = elements(row.props.children);
     return (row.type === TR || row.type === 'tr') && cells.length === headers.length && cells.every(cell => (cell.type === TD || cell.type === 'td') && !cell.props.colSpan && !cell.props.rowSpan);
   });
-  if (!supported || !head || !body) return <div className={cn('relative min-w-0 overflow-hidden rounded-panel border border-border bg-surface', className)}>
+  if (!supported || !head || !body) return <div className={cn('relative min-w-0 overflow-hidden rounded-panel border border-border bg-surface motion-surface', className)}>
     {(actions || exchangeScope) && <div className={cn("flex justify-end border-b border-border p-3", !actions && "not-has-[button,a]:hidden")}><TableToolGroup>{actions}<TableExchangeSlot/></TableToolGroup></div>}
     <div className="relative min-w-0 overflow-x-auto">
-      <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && '[&_thead_th:first-child]:sticky [&_thead_th:first-child]:start-0 [&_thead_th:first-child]:bg-canvas [&_tbody_tr>:first-child]:sticky [&_tbody_tr>:first-child]:start-0 [&_tbody_tr>:first-child]:bg-surface')}><caption className="sr-only">{caption}</caption>{children}</table>
+      <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && '[&_thead_th:first-child]:sticky [&_thead_th:first-child]:start-0 [&_thead_th:first-child]:bg-primary [&_tbody_tr>:first-child]:sticky [&_tbody_tr>:first-child]:start-0 [&_tbody_tr>:first-child]:bg-surface')}><caption className="sr-only">{caption}</caption>{children}</table>
     </div>
     {body && rows.length === 0 && (emptyContent ?? <EmptyState title="ردیفی ثبت نشده است" />)}
   </div>;
@@ -253,13 +255,14 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
   }
   function clearFilter(index: number) { setPage(0); applyServerFilter(index, { query: '' }); setFilters(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => Number(key) !== index))); }
   const activeFilters: Record<number, ColumnFilter> = { ...filters, ...Object.fromEntries(Object.entries(serverFilters ?? {}).map(([key, control]) => [key, 'condition' in control ? control.condition : { query: control.value }] as const).filter(([, filter]) => filter.query || filter.through || ('choices' in filter && filter.choices?.length))) };
+  const results = useReveal<HTMLDivElement>(JSON.stringify([search, activeFilters, view.sort, currentPage, pageSize, filtered.length]), 'results');
   const selectedColumn = filterIndex === null ? null : columns[filterIndex];
   const serverControl = selectedColumn ? serverFilters?.[selectedColumn.index] : undefined;
   const searchLabel = serverSearch || searchScope === 'all' ? 'جست‌وجو در جدول' : 'جست‌وجو در ردیف‌های نمایش‌داده‌شده';
-  return <div ref={root} className={cn('min-w-0 rounded-panel border border-border bg-surface', expanded && 'fixed inset-0 z-30 flex flex-col overflow-y-auto rounded-none p-3 sm:p-5', className)}>
+  return <div ref={root} className={cn('min-w-0 rounded-panel border border-border bg-surface motion-surface', expanded && 'fixed inset-0 z-30 flex flex-col overflow-y-auto rounded-none p-3 sm:p-5', className)}>
     {statistics && <ListStatistics statistics={statistics} rows={filtered.map(({ row }) => row.props.statistics ?? {})} />}
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-4">
-      <div className="w-full sm:w-96"><SearchInput label={searchLabel} placeholder="جست‌وجو در جدول" value={search} onChange={event => setSearch(event.target.value)} className="border border-border bg-surface" /></div>
+      <div className="w-full sm:w-96"><SearchInput label={searchLabel} placeholder="جست‌وجو در جدول" value={search} onChange={event => setSearch(event.target.value)} /></div>
       <TableToolGroup>
         {!fixedColumns && <TableToolButton label="نما‌های جدول" icon={<BookmarkSimpleIcon size={18}/>} aria-haspopup="dialog" onClick={openViews} />}
         {tree && <>
@@ -271,13 +274,13 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
         {!fixedColumns && <TableToolButton label="ستون‌های قابل مشاهده" aria-haspopup="dialog" icon={<ColumnsIcon size={18}/>} aria-expanded={dialog === 'columns'} onClick={event => { setColumnAnchor(event.currentTarget); setDialog('columns'); }} />}
       </TableToolGroup>
     </div>
-    {(search || Object.keys(activeFilters).length > 0) && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1 text-xs">
+    {(search || Object.keys(activeFilters).length > 0) && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1 text-xs motion-safe:animate-content-reveal">
       {search && <Button variant="soft" onClick={() => setSearch('')} icon={<XIcon size={14}/>}>{search}</Button>}
       {Object.keys(activeFilters).map(key => <Button key={key} variant="soft" onClick={() => clearFilter(Number(key))} icon={<XIcon size={14}/>}>{columns[Number(key)]?.label}</Button>)}
       <Button variant="ghost" onClick={() => { setSearch(''); setFilters({}); Object.keys(serverFilters ?? {}).forEach(index => applyServerFilter(Number(index), { query: '' })); }}>پاک کردن فیلتر‌ها</Button>
       {searchScope === 'page' && (Object.keys(filters).length > 0 || !serverSearch && search) && <span className="text-muted">فیلتر روی ردیف‌های نمایش‌داده‌شده</span>}
     </div>}
-    <div className="relative min-w-0 overflow-auto" style={stickyFirstColumn && fixedColumns
+    <div ref={results} className="relative min-w-0 overflow-auto" style={stickyFirstColumn && fixedColumns
       ? { scrollPaddingInlineStart: widths[0], scrollPaddingInlineEnd: 12 }
       : undefined}>
       <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
@@ -286,17 +289,17 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
           const column = columns[index];
           const offset = pinOffset(index);
           const sort = view.sort?.index === index ? view.sort.direction : null;
-          return <TH key={index} data-table-column={index} aria-sort={sort === 1 ? 'ascending' : sort === -1 ? 'descending' : undefined} style={{ insetInlineStart: offset, width: view.widths?.[index], minWidth: view.widths?.[index] }} className={cn('relative border-e border-border last:border-e-0', offset !== undefined && 'sticky z-[2] bg-canvas', draggedColumn === index && 'opacity-60', dropColumn === index && 'bg-primary-soft', headers[index].props.className)}
+          return <TH key={index} data-table-column={index} aria-sort={sort === 1 ? 'ascending' : sort === -1 ? 'descending' : undefined} style={{ insetInlineStart: offset, width: view.widths?.[index], minWidth: view.widths?.[index] }} className={cn('relative border-e border-surface/25 last:border-e-0', offset !== undefined && 'sticky z-[2] bg-primary', draggedColumn === index && 'opacity-60', dropColumn === index && 'bg-primary-hover ring-2 ring-inset ring-surface', headers[index].props.className)}
             onDragOver={event => { if (draggedColumn !== null && column.canFilter && !pins.includes(index)) { event.preventDefault(); setDropColumn(index); } }} onDrop={event => { event.preventDefault(); finishDrag(index); }}>
             <div className={cn("flex items-center gap-1", fixedColumns && index !== 0 ? "justify-center" : "justify-between")}>
               <div className="flex items-center gap-1"><span draggable={column.canFilter && !pins.includes(index)} className={cn(column.canFilter && !pins.includes(index) && 'cursor-grab active:cursor-grabbing')} onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggedColumn(index); }} onDragEnd={() => { setDraggedColumn(null); setDropColumn(null); }}>{headers[index].props.children}</span>
               {column.canFilter &&
-                <TableToolButton label={`مرتب‌سازی ${column.label}`} aria-pressed={!!sort} className="min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11" icon={sort === 1 ? <ArrowUpIcon size={14}/> : sort === -1 ? <ArrowDownIcon size={14}/> : <ArrowsDownUpIcon size={14}/>} onClick={() => setView(previous => ({ ...previous, sort: sort === -1 ? null : { index, direction: sort === 1 ? -1 : 1 } }))} />}</div>
-              {column.canFilter && <div className="flex items-center gap-0.5"><CompactToolButton label={`ثابت کردن ${column.label}`} aria-pressed={offset !== undefined} disabled={stickyFirstColumn && index === 0} icon={<PushPinIcon size={14}/>} onClick={() => setView(previous => ({ ...previous, pinned: previous.pinned.includes(index) ? previous.pinned.filter(pin => pin !== index) : [...previous.pinned, index] }))} />
-                <TableToolButton label={`فیلتر ${column.label}`} aria-pressed={Boolean(activeFilters[index])} className="min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11" icon={<FunnelSimpleIcon size={14}/>} aria-haspopup="dialog" aria-expanded={filterIndex === index} onClick={event => { setFilterAnchor(event.currentTarget); setFilterIndex(index); }} />
+                <TableToolButton label={`مرتب‌سازی ${column.label}`} aria-pressed={!!sort} className={headerToolClasses} icon={sort === 1 ? <ArrowUpIcon size={14}/> : sort === -1 ? <ArrowDownIcon size={14}/> : <ArrowsDownUpIcon size={14}/>} onClick={() => setView(previous => ({ ...previous, sort: sort === -1 ? null : { index, direction: sort === 1 ? -1 : 1 } }))} />}</div>
+              {column.canFilter && <div className="flex items-center gap-0.5"><CompactToolButton className={headerToolClasses} label={`ثابت کردن ${column.label}`} aria-pressed={offset !== undefined} disabled={stickyFirstColumn && index === 0} icon={<PushPinIcon size={14}/>} onClick={() => setView(previous => ({ ...previous, pinned: previous.pinned.includes(index) ? previous.pinned.filter(pin => pin !== index) : [...previous.pinned, index] }))} />
+                <TableToolButton label={`فیلتر ${column.label}`} aria-pressed={Boolean(activeFilters[index])} className={headerToolClasses} icon={<FunnelSimpleIcon size={14}/>} aria-haspopup="dialog" aria-expanded={filterIndex === index} onClick={event => { setFilterAnchor(event.currentTarget); setFilterIndex(index); }} />
               </div>}
             </div>
-            {column.canFilter && <button type="button" role="separator" aria-label={`تغییر عرض ${column.label}`} aria-orientation="vertical" aria-valuemin={130} aria-valuemax={720} aria-valuenow={Math.round(widths[index] ?? view.widths?.[index] ?? 130)} className="absolute inset-y-1 end-0 z-[4] w-2 cursor-col-resize touch-none rounded transition-colors motion-control hover:bg-primary-soft focus-visible:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary" onPointerDown={event => startResize(event, index)} onPointerMove={dragResize} onPointerUp={finishResize} onPointerCancel={finishResize} onLostPointerCapture={finishResize} onKeyDown={event => {
+            {column.canFilter && <button type="button" role="separator" aria-label={`تغییر عرض ${column.label}`} aria-orientation="vertical" aria-valuemin={130} aria-valuemax={720} aria-valuenow={Math.round(widths[index] ?? view.widths?.[index] ?? 130)} className="absolute inset-y-1 end-0 z-[4] w-2 cursor-col-resize touch-none rounded motion-safe:transition-colors motion-control hover:bg-surface/35 focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-surface" onPointerDown={event => startResize(event, index)} onPointerMove={dragResize} onPointerUp={finishResize} onPointerCancel={finishResize} onLostPointerCapture={finishResize} onKeyDown={event => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
               const direction = getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1;
@@ -318,7 +321,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
                 const next = new Set(openNodes);
                 if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
                 setOpenNodes(next);
-              }} icon={<CaretLeftIcon size={16} aria-hidden className={cn('transition-transform motion-control', open && '-rotate-90')} />} /> : <span aria-hidden className="size-11 shrink-0" />}
+              }} icon={<CaretLeftIcon size={16} aria-hidden className={cn('motion-safe:transition-transform motion-control', open && '-rotate-90')} />} /> : <span aria-hidden className="size-11 shrink-0" />}
               {cells[index].props.children}
             </div>
           ) : cells[index].props.children;
@@ -338,7 +341,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
             className: cn(
               cells[index].props.className,
               animateBranch && 'py-0',
-              offset !== undefined && 'sticky z-[1] bg-surface transition-colors motion-control group-hover/row-highlight:bg-canvas',
+              offset !== undefined && 'sticky z-[1] bg-surface motion-safe:transition-colors motion-control group-hover/row-highlight:bg-field group-focus-within/row-highlight:bg-field',
             ),
             ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}),
           } as typeof cells[number]['props'], content);
@@ -346,7 +349,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
       </table>
     </div>
     {filtered.length === 0 && (rows.length === 0 && emptyContent ? emptyContent : <EmptyState title={localFiltered || serverSearch?.value || Object.keys(activeFilters).length ? 'ردیفی مطابق فیلتر‌ها یافت نشد' : 'ردیفی ثبت نشده است'} />)}
-    {paginated && <nav aria-label="صفحه‌بندی جدول" className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2 text-sm text-muted">
+    {paginated && <nav aria-label="صفحه‌بندی جدول" className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2 text-sm text-muted motion-surface">
       <span>{toPersianDigits(String(filtered.length))} ردیف</span>
       <div className="flex items-center gap-2"><TableToolButton label="صفحه قبل" disabled={currentPage === 0} icon={<CaretRightIcon size={18}/>} onClick={() => setPage(currentPage - 1)}/><span>صفحه {toPersianDigits(String(currentPage+1))} از {toPersianDigits(String(pageCount))}</span><TableToolButton label="صفحه بعد" disabled={currentPage >= pageCount - 1} icon={<CaretLeftIcon size={18}/>} onClick={() => setPage(currentPage + 1)}/></div>
       <div className="min-w-32"><SelectField id={pageSizeId} label="ردیف در صفحه" value={String(pageSize)} options={[25,50,100].map(size=>({value:String(size),label:toPersianDigits(String(size))}))} onChange={event => { setPageSize(Number(event.target.value)); setPage(0); }}/></div>
@@ -392,8 +395,14 @@ function ColumnFilterDialog({ anchor, column, value, options, singleOption, vali
   </Popover>;
 }
 
-export function THead({ children }: { children: ReactNode }) { return <thead className="sticky top-0 z-[3] bg-canvas text-xs text-muted">{children}</thead>; }
-export function TH({ className, type, ...props }: ThHTMLAttributes<HTMLTableCellElement> & { type?: ColumnType }) { return <th data-column-type={type} scope="col" className={cn('whitespace-nowrap border-b border-border px-3 py-2.5 text-start font-medium', className)} {...props} />; }
+const headerToolClasses = cn(
+  'min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11 text-surface hover:bg-surface/15 hover:text-surface',
+  'focus-visible:outline-surface aria-expanded:bg-surface aria-expanded:text-primary',
+  'aria-pressed:bg-surface aria-pressed:text-primary disabled:opacity-100 disabled:aria-pressed:bg-primary-soft',
+);
+
+export function THead({ children }: { children: ReactNode }) { return <thead className="sticky top-0 z-[3] bg-primary text-xs text-surface">{children}</thead>; }
+export function TH({ className, type, ...props }: ThHTMLAttributes<HTMLTableCellElement> & { type?: ColumnType }) { return <th data-column-type={type} scope="col" className={cn('whitespace-nowrap border-b border-primary-hover px-3 py-2.5 text-start font-medium', className)} {...props} />; }
 const rowControls = 'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="checkbox"], [role="menuitem"], [contenteditable], [data-row-control]';
 
 type RowProps = HTMLAttributes<HTMLTableRowElement> & {
@@ -419,7 +428,7 @@ export function TR({ className, treeNode, detail, hoverable = true, onClick, ...
   }
 
   return <tr data-tree-node={treeNode?.id}
-    className={cn('group', hoverable && 'group/row-highlight hover:bg-canvas focus-within:bg-canvas transition-colors motion-control', detail && 'cursor-pointer', className)}
+    className={cn('group', hoverable && 'group/row-highlight hover:bg-field focus-within:bg-field motion-safe:transition-colors motion-control', detail && 'cursor-pointer active:bg-primary-soft [&:active>td]:bg-primary-soft motion-safe:active:duration-(--duration-press)', className)}
     onClick={detail ? openDetail : onClick} {...props} />;
 }
 export function TD({ className, value, ...props }: TdHTMLAttributes<HTMLTableCellElement> & { value?: string }) { return <td data-table-value={value} className={cn('border-b border-border/70 px-3 py-2.5 align-middle', className)} {...props} />; }

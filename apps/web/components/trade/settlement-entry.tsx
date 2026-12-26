@@ -1,6 +1,12 @@
 'use client';
 
-import { BankIcon, BuildingsIcon, CalendarBlankIcon, FileTextIcon, ReceiptIcon, UserIcon, WalletIcon } from '@phosphor-icons/react';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { DocumentTextIcon as FileTextIcon } from '@solar-icons/react/line-duotone/document-text';
+import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
+import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/user-rounded';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BankFeeField } from '@/components/treasury/bank-fee-field';
 import { useTransferDraft } from '@/components/treasury/transfer-create-dialog';
@@ -99,19 +105,19 @@ function SettlementForm({ direction, initialCheck, initialParty, workspace, onCl
       amount={amountIrr ? formatJournalAmount(amountIrr, 'IRR') : '—'} unit={amountIrr ? 'ریال' : undefined}>
       {transfer ? transfer.headerFields : <DocumentEntryFields className="@min-[42rem]:grid-cols-[10.5rem_minmax(0,2fr)_minmax(0,1fr)]">
         <TextField id={prefix + '-settlement_date'} label={receipt ? 'تاریخ دریافت' : 'تاریخ پرداخت'}
-          icon={<CalendarBlankIcon size={18} />} calendar required className="bg-surface" value={draft.date}
+          icon={<CalendarBlankIcon size={18} />} calendar required value={draft.date}
           onChange={event => draft.changeDate(event.target.value)} error={fieldErrors.settlement_date} disabled={busy} />
         <SelectField id={prefix + '-counterparty_id'} label={receipt ? 'مشتری' : 'تأمین‌کننده'} required
-          icon={<UserIcon size={18} />} className="bg-surface" placeholder="انتخاب طرف حساب" value={draft.party}
+          icon={<UserIcon size={18} />} placeholder="انتخاب طرف حساب" value={draft.party}
           options={draft.partyOptions.map(row => ({ value: row.id, label: `${row.name} · ${row.code}` }))}
           onChange={event => draft.changeParty(event.target.value)} error={fieldErrors.counterparty_id} disabled={busy || Boolean(initialCheck)} />
-        <SelectField id={prefix + '-branch_id'} label="شعبه" required={draft.branchRequired} className="bg-surface"
+        <SelectField id={prefix + '-branch_id'} label="شعبه" required={draft.branchRequired}
           icon={<BuildingsIcon size={18} />} placeholder="انتخاب شعبه" value={draft.branch}
           options={[...(!draft.branchRequired ? [{ value: '', label: 'شعبه مرکزی' }] : []), ...draft.branchOptions]}
           onChange={event => draft.changeBranch(event.target.value)} error={fieldErrors.branch_id} disabled={busy || Boolean(initialCheck)} />
         <div className="min-w-0 @min-[42rem]:col-span-2">
           <TextField id={prefix + '-reference'} label="مرجع" icon={<FileTextIcon size={18} />} required maxLength={120}
-            className="bg-surface" value={draft.reference} onChange={event => draft.changeReference(event.target.value)}
+            value={draft.reference} onChange={event => draft.changeReference(event.target.value)}
             error={fieldErrors.reference} disabled={busy} />
         </div>
         {kind !== 'check' && kind !== 'payment_channel' && <FxRateFields prefix={prefix} currency={currency} rate={draft.rate}

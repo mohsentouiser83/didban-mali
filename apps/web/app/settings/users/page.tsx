@@ -21,7 +21,7 @@ export default async function UsersPage() {
   return (
     <>
       <AppHeader user={state.me.user} company={<CompanySwitcher companies={state.me.companies} canCreate allowManufacturing={process.env.DIDBAN_ENVIRONMENT !== 'production'} />} />
-      <main className="mx-auto flex max-w-6xl animate-page-reveal flex-col gap-5 px-5 py-7 md:px-7">
+      <main className="mx-auto flex max-w-6xl motion-safe:animate-page-reveal flex-col gap-5 px-5 py-7 md:px-7">
         <UsersView />
         <SystemStatusPanel status={status} />
       </main>

@@ -1,4 +1,6 @@
-import { ArrowDownLeftIcon, ArrowUpRightIcon, CheckCircleIcon } from '@phosphor-icons/react';
+import { ArrowLeftDownIcon as ArrowDownLeftIcon } from '@solar-icons/react/linear/arrow-left-down';
+import { ArrowRightUpIcon as ArrowUpRightIcon } from '@solar-icons/react/linear/arrow-right-up';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
 import type { ReactNode } from 'react';
 
 import { DetailSummary } from '@/components/ui/detail';

@@ -1,10 +1,10 @@
 'use client';
 
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
-import { InfinityIcon } from '@phosphor-icons/react/dist/csr/Infinity';
-import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
-import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { DocumentTextIcon as FileTextIcon } from '@solar-icons/react/line-duotone/document-text';
+import { InfiniteIcon as InfinityIcon } from '@solar-icons/react/linear/infinite';
+import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-duotone/users-group-two-rounded';
+import { TagIcon } from '@solar-icons/react/line-duotone/tag';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';

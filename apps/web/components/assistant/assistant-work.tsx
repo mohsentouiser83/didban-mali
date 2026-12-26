@@ -52,7 +52,8 @@ export function AssistantWorkArea({ work, full, children, navigation }: {
       options={[...drafts.map(item => ({ value: item.kind, label: workLabels[item.kind] })), { value: 'page', label: 'صفحهٔ جاری' }]}
       onChange={tab => work.setActive(tab === 'page' ? null : tab)} />}
     <div hidden={visible} className={cn('min-w-0', !full && 'grid items-start md:grid-cols-[auto_minmax(0,1fr)]')}>
-      <div className={cn(full && 'hidden')}>{navigation}</div>
+      {/* Keep the sticky sidebar in the workspace grid for the full page scroll range. */}
+      <div className={full ? 'hidden' : 'contents'}>{navigation}</div>
       <LiveFormContext.Provider value={full && !visible ? work.form : null}>{children}</LiveFormContext.Provider>
     </div>
     {drafts.map(draft => <DraftPanel key={draft.kind} draft={draft} work={work} onBusy={setSaving} visible={full && active === draft.kind} />)}
@@ -79,7 +80,7 @@ function DraftPanel({ draft, work, onBusy, visible }: {
     work.openPage(href);
   };
   return <>
-    <main hidden={!visible} className="min-w-0 space-y-4 p-4 sm:p-5">
+    <main hidden={!visible} className="min-w-0 space-y-4 p-4 motion-safe:animate-content-reveal sm:p-5">
       <LiveFormContext.Provider value={visible ? work.form : null}>
         {review ? <SettlementDetails inline item={review} onUpdated={setReview} onClose={finish} />
           : kind === 'sale' || kind === 'purchase' ? <DirectInvoiceEditor kind={kind} onBusy={onBusy}

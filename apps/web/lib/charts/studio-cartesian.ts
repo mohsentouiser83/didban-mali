@@ -1,6 +1,7 @@
 import type { EChartsOption, SeriesOption } from 'echarts';
 
 import { formatDate, toPersianDigits } from '@/lib/format';
+import { formatJournalAmount } from '@/lib/journal-format';
 
 import { cartesian, categoryAxis, dateSeries, groupSeries, indexedData, rowData, valueAxis, type ChartContext, type ChartDatum, type ChartModel } from './studio-chart-model';
 
@@ -32,11 +33,22 @@ export function trends(ctx: ChartContext): ChartModel {
   const { labels, groups } = temporal ? dateSeries(ctx) : groupSeries(ctx);
   if (!labels.length) return { limitation: 'تاریخ قابل استفاده برای نمودار وجود ندارد.' };
   if (chart === 'range-band') return rangeBand(ctx, labels, groups);
+  let track: ChartModel['track'];
   const series: SeriesOption[] = groups.flatMap((group) => ctx.measures.map((measure, index) => {
     const name = group.name ? `${group.name} · ${measure}` : measure;
     const data = indexedData(ctx, group.indices, index);
+    if (chart === 'line' && groups.length === 1 && ctx.measures.length === 1) {
+      const points = data.map((datum, position) => {
+        const point = datum.pointIndex === undefined ? undefined : ctx.dataset.points[datum.pointIndex];
+        const raw = point?.values_irr[ctx.dataset.measures[index].key];
+        const amount = raw == null ? 'ناموجود' : `${formatJournalAmount(raw, ctx.dataset.basis.display_unit)} ${ctx.unit}`;
+        return { datum, label: `${labels[position]}، ${amount}` };
+      });
+      track = { name: `${name} · ${ctx.unit}`, points };
+    }
     if (chart === 'combo' && index === 0) return { type: 'bar', name, data, barMaxWidth: 30 };
     return { type: 'line', name, data, showSymbol: true, symbolSize: 6, connectNulls: false, lineStyle: { width: 2 },
+      ...(chart === 'line' ? { smooth: 0.3, smoothMonotone: 'x', emphasis: { scale: false } } : {}),
       ...(chart === 'stacked-area' ? { stack: 'total', areaStyle: { opacity: 0.18 } } : {}) };
   }));
   if (chart === 'small-multiples') {
@@ -52,7 +64,14 @@ export function trends(ctx: ChartContext): ChartModel {
       series: series.map((item, index) => ({ ...item, xAxisIndex: index, yAxisIndex: index })),
     } };
   }
-  return { option: cartesian(ctx, labels, series) };
+  const option = cartesian(ctx, labels, series);
+  if (track) {
+    // The accessible tracking label includes the unit in the space above the plot.
+    option.yAxis = valueAxis(ctx);
+    option.legend = { show: false };
+    option.tooltip = { show: false };
+  }
+  return { option, track };
 }
 
 function rangeBand(ctx: ChartContext, labels: string[], groups: { name: string | null; indices: (number | null)[] }[]): ChartModel {

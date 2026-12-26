@@ -72,7 +72,7 @@ export function CreditEventDialog({ kind, scope, branch, amount, bankId, install
         {wholeRial(parts.interest_irr)&&BigInt(parts.interest_irr)>0n&&<SelectField id="credit-event-interest_account_id" label="حساب سود" required placeholder="انتخاب" value={interestAccount} options={accounts} onChange={(event)=>setInterestAccount(event.target.value)} error={fieldErrors.interest_account_id}/>}
         {wholeRial(parts.penalty_irr)&&BigInt(parts.penalty_irr)>0n&&<SelectField id="credit-event-penalty_account_id" label="حساب جریمه" required placeholder="انتخاب" value={penaltyAccount} options={accounts} onChange={(event)=>setPenaltyAccount(event.target.value)} error={fieldErrors.penalty_account_id}/>}
       </>}
-      <p className="rounded-control bg-canvas p-3 text-sm">مبلغ عملیات <span className="font-medium">{total?formatOrderAmount(total):'—'}</span></p>
+      <p className="rounded-control border border-border bg-surface p-3 text-sm">مبلغ عملیات <span className="font-medium">{total?formatOrderAmount(total):'—'}</span></p>
       <TextField id="credit-event-reference" label="مرجع عملیات" required maxLength={120} value={reference} onChange={(event)=>setReference(event.target.value)} error={fieldErrors.reference}/>
       <TextAreaField id="credit-event-evidence" label="مدرک عملیات" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/>
       <FormMessage>{formError}</FormMessage>

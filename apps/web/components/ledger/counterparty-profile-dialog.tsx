@@ -1,11 +1,11 @@
 'use client';
 
-import { EnvelopeIcon } from '@phosphor-icons/react/dist/csr/Envelope';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
-import { PhoneIcon } from '@phosphor-icons/react/dist/csr/Phone';
-import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
-import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
+import { LetterIcon as EnvelopeIcon } from '@solar-icons/react/line-duotone/letter';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { MapPointIcon as MapPinIcon } from '@solar-icons/react/line-duotone/map-point';
+import { PhoneIcon } from '@solar-icons/react/line-duotone/phone';
+import { TextFormatIcon as TextAaIcon } from '@solar-icons/react/line-duotone/text-format';
+import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/user-rounded';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/field';

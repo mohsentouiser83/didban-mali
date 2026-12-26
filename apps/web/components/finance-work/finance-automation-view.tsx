@@ -2,10 +2,11 @@
 import { DetailField } from '@/components/ui/field';
 import { DetailActions, detailIcon } from '@/components/ui/detail';
 
-import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { SettingsIcon as GearSixIcon } from '@solar-icons/react/bold-duotone/settings';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
 import { useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';

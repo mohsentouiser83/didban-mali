@@ -1,9 +1,9 @@
 'use client';
 
-import { DownloadSimpleIcon } from '@phosphor-icons/react/dist/csr/DownloadSimple';
-import { FilePdfIcon } from '@phosphor-icons/react/dist/csr/FilePdf';
-import { FileXlsIcon } from '@phosphor-icons/react/dist/csr/FileXls';
-import { FileCsvIcon } from '@phosphor-icons/react/dist/csr/FileCsv';
+import { DownloadMinimalisticIcon as DownloadSimpleIcon } from '@solar-icons/react/linear/download-minimalistic';
+import { FileTypeIcon as FilePdfIcon } from '@solar-icons/react/line-duotone/file-type';
+import { FileSpreadsheetIcon as FileXlsIcon } from '@solar-icons/react/line-duotone/file-spreadsheet';
+import { FileTextIcon as FileCsvIcon } from '@solar-icons/react/line-duotone/file-text';
 
 import { useState } from 'react';
 import { ButtonLink } from './button';

@@ -5,7 +5,7 @@ import { InvoiceDetail } from './invoice-detail';
 
 import { useState } from 'react';
 import { FxRateFields } from './fx-rate-fields';
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -58,16 +58,16 @@ export function ServiceInvoiceEditor({ onBusy, layout }: { onBusy: (busy: boolea
     <InvoiceSummary subtotal={draft.subtotal} currency={currency} date={draft.date} prefix={prefix}
       onDate={draft.changeDate} error={fieldErrors.document_date} disabled={busy}>
       <ReferenceField id={prefix + '-supplier_id'} label="تأمین‌کننده" required value={draft.supplier} placeholder="انتخاب"
-        className="bg-surface" kind="counterparty" records={draft.parties} disabled={busy}
+        kind="counterparty" records={draft.parties} disabled={busy}
         onChange={event => draft.setSupplier(event.target.value)} error={fieldErrors.supplier_id} />
       <SelectField id={prefix + '-branch_id'} label="شعبه" required={draft.branchRequired} value={draft.branch}
-        className="bg-surface" placeholder="انتخاب" disabled={busy} options={[
+        placeholder="انتخاب" disabled={busy} options={[
           ...(!draft.branchRequired ? [{ value: '', label: 'شعبه مرکزی' }] : []),
           ...draft.branchOptions.map(row => ({ value: row.id, label: row.name })),
         ]} onChange={event => draft.setBranch(event.target.value)} error={fieldErrors.branch_id} />
       <TextField id={prefix + '-invoice_reference'} label="مرجع فاکتور فروشنده" required value={draft.reference}
-        className="bg-surface" maxLength={120} disabled={busy} onChange={event => draft.setReference(event.target.value)} error={fieldErrors.invoice_reference} />
-      <TextField id={prefix + '-due_date'} label="سررسید" calendar value={draft.due} className="bg-surface"
+        maxLength={120} disabled={busy} onChange={event => draft.setReference(event.target.value)} error={fieldErrors.invoice_reference} />
+      <TextField id={prefix + '-due_date'} label="سررسید" calendar value={draft.due}
         disabled={busy} onChange={event => draft.setDue(event.target.value)} error={fieldErrors.due_date} />
       <FxRateFields prefix={prefix} rateError={fieldErrors.rate_version} currency={currency} rate={draft.rate}
         setCurrency={draft.changeCurrency} setRate={draft.setRate} date={journalDateToIso(draft.date)} inSummary disabled={busy} />

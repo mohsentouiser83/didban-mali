@@ -1,6 +1,6 @@
 'use client';
 
-import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
+import { DocumentTextIcon as FileTextIcon } from '@solar-icons/react/line-duotone/document-text';
 
 import { PageHeader } from '@/components/ui/page-header';
 

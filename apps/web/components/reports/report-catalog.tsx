@@ -1,11 +1,11 @@
 'use client';
 
-import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye';
-import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Chart2Icon as ChartBarIcon } from '@solar-icons/react/bold-duotone/chart-2';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { EyeIcon } from '@solar-icons/react/linear/eye';
+import { TrashBinTrashIcon as TrashIcon } from '@solar-icons/react/linear/trash-bin-trash';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 
 import { ButtonLink } from '@/components/ui/button';

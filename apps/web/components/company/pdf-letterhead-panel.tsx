@@ -1,9 +1,9 @@
 'use client';
 
-import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
-import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
-import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
-import { UploadSimpleIcon } from '@phosphor-icons/react/dist/csr/UploadSimple';
+import { CheckIcon } from '@solar-icons/react/linear/check';
+import { GalleryIcon as ImageIcon } from '@solar-icons/react/line-duotone/gallery';
+import { TrashBinTrashIcon as TrashIcon } from '@solar-icons/react/linear/trash-bin-trash';
+import { UploadMinimalisticIcon as UploadSimpleIcon } from '@solar-icons/react/linear/upload-minimalistic';
 import { useRef, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -143,7 +143,7 @@ function LetterheadEditor({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex min-h-28 items-center justify-center rounded-control border border-dashed border-border bg-canvas p-4">
+      <div className="flex min-h-28 items-center justify-center rounded-control border border-dashed border-border bg-surface p-4">
         {settings.has_logo ? (
           // eslint-disable-next-line @next/next/no-img-element -- authorized same-origin API image, not a static asset
           <img

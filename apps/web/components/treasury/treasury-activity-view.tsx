@@ -1,9 +1,9 @@
 'use client';
 
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
-import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
-import { HandCoinsIcon } from '@phosphor-icons/react/dist/csr/HandCoins';
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { CashOutIcon as CashRegisterIcon } from '@solar-icons/react/line-duotone/cash-out';
+import { HandMoneyIcon as HandCoinsIcon } from '@solar-icons/react/line-duotone/hand-money';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
 import { useState } from 'react';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';

@@ -1,10 +1,10 @@
 'use client';
 
-import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
-import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
-import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
-import { WarehouseIcon } from '@phosphor-icons/react/dist/csr/Warehouse';
-import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
+import { CoinsIcon } from '@solar-icons/react/line-duotone/coins';
+import { ListUnorderedIcon as ListBulletsIcon } from '@solar-icons/react/linear/list-unordered';
+import { BoxIcon as PackageIcon } from '@solar-icons/react/line-duotone/box';
+import { BoxMinimalisticIcon as WarehouseIcon } from '@solar-icons/react/line-duotone/box-minimalistic';
+import { ArchiveDownIcon as ArchiveBoxIcon } from '@solar-icons/react/bold-duotone/archive-down';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';

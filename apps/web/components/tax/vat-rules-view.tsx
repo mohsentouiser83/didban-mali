@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { PercentIcon } from '@phosphor-icons/react/dist/csr/Percent';
+import { PercentIcon } from '@solar-icons/react/linear/percent';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DialogPresence, ConfirmDialog,Dialog } from '@/components/ui/dialog';

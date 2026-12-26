@@ -1,9 +1,9 @@
 'use client';
 
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
-import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
-import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { ListUnorderedIcon as ListBulletsIcon } from '@solar-icons/react/linear/list-unordered';
+import { TextFormatIcon as TextAaIcon } from '@solar-icons/react/line-duotone/text-format';
+import { StructureIcon as TreeStructureIcon } from '@solar-icons/react/line-duotone/structure';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

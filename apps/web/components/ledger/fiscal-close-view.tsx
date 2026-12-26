@@ -1,19 +1,19 @@
 'use client';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { FolderOpenIcon } from '@phosphor-icons/react/dist/csr/FolderOpen';
-import { FoldersIcon } from '@phosphor-icons/react/dist/csr/Folders';
-import { HourglassIcon } from '@phosphor-icons/react/dist/csr/Hourglass';
-import { LockIcon } from '@phosphor-icons/react/dist/csr/Lock';
-import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
-import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
-import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { FolderOpenIcon } from '@solar-icons/react/line-duotone/folder-open';
+import { FoldersIcon } from '@solar-icons/react/line-duotone/folders';
+import { HourglassIcon } from '@solar-icons/react/line-duotone/hourglass';
+import { LockIcon } from '@solar-icons/react/line-duotone/lock';
+import { VerifiedCheckIcon as SealCheckIcon } from '@solar-icons/react/line-duotone/verified-check';
+import { LayersIcon as StackIcon } from '@solar-icons/react/line-duotone/layers';
+import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-duotone/users-group-two-rounded';
 import { detailIcon } from '@/components/ui/detail';
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { Badge } from '@/components/ui/badge';
 import { FinanceRowActions } from '@/components/finance-work/finance-row-actions';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -89,7 +89,7 @@ export function FiscalCloseView({ year, embedded = false }: { year: number; embe
           </dl>
         </div>
         <div className="grid gap-3 lg:grid-cols-2">
-          <section className="grid content-start gap-2 rounded-control bg-canvas p-3">
+          <section className="grid content-start gap-2 rounded-control border border-border bg-surface p-3">
             <h3 className="text-sm font-medium">سند اختتامیه</h3>
             {!period.is_closed && !hasNextYear && <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-warning">سال مالی {digits(year + 1)} تعریف نشده است.</p>
@@ -108,7 +108,7 @@ export function FiscalCloseView({ year, embedded = false }: { year: number; embe
                 }}>{reviewCount ? `بررسی ${digits(reviewCount)} مورد` : 'مشاهدهٔ کنترل‌ها'}</Button>
               </div>}
           </section>
-          <section className="grid content-start gap-2 rounded-control bg-canvas p-3">
+          <section className="grid content-start gap-2 rounded-control border border-border bg-surface p-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">قفل سال مالی</h3>
               <Badge tone={period.is_closed ? 'neutral' : 'success'}>{period.is_closed ? 'سال بسته' : 'سال باز'}</Badge>

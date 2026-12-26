@@ -1,8 +1,8 @@
 'use client';
 
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 
 import { Badge, type BadgeTone } from '@/components/ui/badge';

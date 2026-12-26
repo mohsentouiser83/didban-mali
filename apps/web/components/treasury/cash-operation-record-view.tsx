@@ -1,7 +1,7 @@
 'use client';
 import { DetailFields, detailIcon, type DetailValue } from '@/components/ui/detail';
 
-import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
+import { CashOutIcon as CashRegisterIcon } from '@solar-icons/react/line-duotone/cash-out';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -74,7 +74,7 @@ function ChannelEventSummary({ record }: { record: TreasuryDocument }) {
     <dl><DetailField label="مدرک عملیات" icon={detailIcon('evidence')}>{record.evidence}</DetailField></dl>
     {allocations.length>0&&<section className="grid gap-2"><h3 className="font-medium">رسید‌های تخصیص‌یافته</h3>{allocations.map(([receiptId,amount])=>{
       const receipt=receipts.data?.find(row=>row.id===receiptId);
-      return <div key={receiptId} className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-canvas p-3 text-sm">
+      return <div key={receiptId} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface p-3 text-sm">
         {receipt&&can('journals','view')?<ButtonLink variant="ghost" href={`/companies/${id}/journals/${receipt.journal_id}`}>{receipt.reference}</ButtonLink>:<span dir="ltr">{receipt?.reference??receiptId}</span>}
         <span>{formatOrderAmount(amount)}</span>
       </div>;

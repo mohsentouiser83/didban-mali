@@ -1,6 +1,6 @@
 'use client';
 
-import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
+import { UserCircleIcon } from '@solar-icons/react/bold-duotone/user-circle';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';

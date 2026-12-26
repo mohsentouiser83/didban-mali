@@ -1,6 +1,6 @@
 'use client';
 
-import { HouseIcon } from '@phosphor-icons/react/dist/csr/House';
+import { HomeAngleIcon as HouseIcon } from '@solar-icons/react/bold-duotone/home-angle';
 
 import { DefaultDashboard } from '@/components/reports/default-dashboard';
 import { PageHeader } from '@/components/ui/page-header';

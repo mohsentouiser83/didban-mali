@@ -1,14 +1,14 @@
-import { ArrowsOutLineHorizontalIcon } from '@phosphor-icons/react/dist/csr/ArrowsOutLineHorizontal';
-import { ArrowsOutLineVerticalIcon } from '@phosphor-icons/react/dist/csr/ArrowsOutLineVertical';
-import { ArrowsOutIcon } from '@phosphor-icons/react/dist/csr/ArrowsOut';
-import { DotsSixVerticalIcon } from '@phosphor-icons/react/dist/csr/DotsSixVertical';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { CopyIcon } from '@phosphor-icons/react/dist/csr/Copy';
-import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
-import { ArrowDownIcon } from '@phosphor-icons/react/dist/csr/ArrowDown';
-import { DatabaseIcon } from '@phosphor-icons/react/dist/csr/Database';
-import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
+import { MoveHorizontalIcon as ArrowsOutLineHorizontalIcon } from '@solar-icons/react/linear/move-horizontal';
+import { MoveVerticalIcon as ArrowsOutLineVerticalIcon } from '@solar-icons/react/linear/move-vertical';
+import { MaximizeIcon as ArrowsOutIcon } from '@solar-icons/react/linear/maximize';
+import { GripVerticalIcon as DotsSixVerticalIcon } from '@solar-icons/react/bold/grip-vertical';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { CopyIcon } from '@solar-icons/react/line-duotone/copy';
+import { ArrowUpIcon } from '@solar-icons/react/linear/arrow-up';
+import { ArrowDownIcon } from '@solar-icons/react/linear/arrow-down';
+import { DatabaseIcon } from '@solar-icons/react/line-duotone/database';
+import { TrashBinTrashIcon as TrashIcon } from '@solar-icons/react/linear/trash-bin-trash';
 import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,7 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
   const board = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<number>();
   const [target, setTarget] = useState<number>();
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ index: number; x: number; y: number; target: number; moving: boolean } | undefined>(undefined);
   const [resize, setResize] = useState<Size & { index: number }>();
   const resizeRef = useRef<{ index: number; start: Size; x: number; y: number; boardWidth: number } | undefined>(undefined);
@@ -75,6 +76,13 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
   function resetResize() {
     resizeRef.current = undefined;
     setResize(undefined);
+  }
+
+  function resetDrag() {
+    dragRef.current = undefined;
+    setDragged(undefined);
+    setTarget(undefined);
+    setOffset({ x: 0, y: 0 });
   }
 
   function resizeByKey(index: number, edge: Edge, event: React.KeyboardEvent) {
@@ -123,24 +131,41 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
             '--section-top': `${placement.row * rowHeight}px`,
             '--section-width': `${placement.column_span / layoutColumns * 100}%`,
             '--section-height': `${placement.row_span * rowHeight}px`,
+            '--drag-x': `${offset.x}px`,
+            '--drag-y': `${offset.y}px`,
           } as React.CSSProperties}
           className={cn('group relative min-w-0 p-2 h-[var(--section-height)] lg:absolute lg:start-[var(--section-start)] lg:top-[var(--section-top)] lg:w-[var(--section-width)]',
-            'transition-[inset-inline-start,top,width,height] motion-control', active === index && 'z-10')} data-studio-widget-index={index}>
-          <div className={cn('flex h-full min-h-0 flex-col rounded-panel border border-border bg-surface transition-colors motion-control', active === index && 'ring-2 ring-primary', target === index && dragged !== index && 'ring-2 ring-primary')}>
+            'motion-safe:transition-[inset-inline-start,top,width,height,translate] motion-control', active === index && 'z-10',
+            dragged === index && 'pointer-events-none z-20 motion-safe:translate-x-(--drag-x) motion-safe:translate-y-(--drag-y) motion-safe:transition-none',
+            resize?.index === index && 'motion-safe:duration-(--duration-press)')} data-studio-widget-index={index}>
+          <div className={cn('flex h-full min-h-0 flex-col rounded-panel border border-border bg-surface motion-safe:transition-[border-color,box-shadow,opacity] motion-control',
+            active === index && 'ring-2 ring-primary', target === index && dragged !== index && 'ring-2 ring-primary',
+            dragged === index && 'opacity-85 shadow-overlay')}>
             <div className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border p-3">
               <Button id={`studio-layout-move-${index}`} className="shrink-0 !px-1 touch-none cursor-grab active:cursor-grabbing" variant="ghost" aria-label={`جابه‌جایی ${widget.title}`}
-                onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); dragRef.current = { index, x: event.clientX, y: event.clientY, target: index, moving: false }; }}
+                onPointerDown={(event) => {
+                  if (event.button !== 0 || !event.isPrimary) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  dragRef.current = { index, x: event.clientX, y: event.clientY, target: index, moving: false };
+                }}
                 onPointerMove={(event) => {
                   const current = dragRef.current;
-                  if (!current || current.index !== index) return;
+                  if (!current || current.index !== index || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
                   if (!current.moving && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return;
                   current.moving = true;
                   const item = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-studio-widget-index]');
                   current.target = item ? Number(item.dataset.studioWidgetIndex) : index;
-                  setDragged(index); setTarget(current.target);
+                  setDragged(index);
+                  setTarget(current.target);
+                  setOffset({ x: event.clientX - current.x, y: event.clientY - current.y });
                 }}
-                onPointerUp={() => { const current = dragRef.current; if (current?.moving) move(current.index, current.target); dragRef.current = undefined; setDragged(undefined); setTarget(undefined); }}
-                onPointerCancel={() => { dragRef.current = undefined; setDragged(undefined); setTarget(undefined); }} onKeyDown={(event) => { if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); move(index, index + (event.key === 'ArrowUp' ? -1 : 1)); } }}><DotsSixVerticalIcon size={20} /></Button>
+                onPointerUp={() => {
+                  const current = dragRef.current;
+                  if (current?.moving) move(current.index, current.target);
+                  resetDrag();
+                }}
+                onPointerCancel={resetDrag} onLostPointerCapture={resetDrag}
+                onKeyDown={(event) => { if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); move(index, index + (event.key === 'ArrowUp' ? -1 : 1)); } }}><DotsSixVerticalIcon size={20} /></Button>
               <Button className="min-w-0 flex-1 !justify-start !px-1 text-start" variant="ghost" aria-pressed={active === index} onClick={() => onSelect(index)}>
                 <span className="min-w-0">
                   <span className="block truncate text-foreground">{widget.title}</span>

@@ -1,10 +1,10 @@
 'use client';
 
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { FolderOpenIcon } from '@phosphor-icons/react/dist/csr/FolderOpen';
-import { MinusCircleIcon } from '@phosphor-icons/react/dist/csr/MinusCircle';
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { FolderOpenIcon } from '@solar-icons/react/line-duotone/folder-open';
+import { MinusCircleIcon } from '@solar-icons/react/linear/minus-circle';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';

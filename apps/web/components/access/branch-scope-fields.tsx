@@ -1,6 +1,6 @@
 'use client';
 
-import { GitBranchIcon } from '@phosphor-icons/react/dist/csr/GitBranch';
+import { BranchingPathsDownIcon as GitBranchIcon } from '@solar-icons/react/line-duotone/branching-paths-down';
 
 import { FieldError } from '@/components/ui/field';
 import { CheckboxField, SelectField } from '@/components/ui/selection';

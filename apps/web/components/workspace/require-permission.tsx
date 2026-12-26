@@ -1,6 +1,6 @@
 'use client';
 
-import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
+import { LockKeyholeIcon as LockKeyIcon } from '@solar-icons/react/line-duotone/lock-keyhole';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';

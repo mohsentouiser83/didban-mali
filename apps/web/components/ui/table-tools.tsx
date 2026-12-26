@@ -88,7 +88,7 @@ export function TableToolButton({ label, className, onPointerEnter, onPointerLea
       onFocus={event => { if (event.currentTarget.matches(':focus-visible')) show(event.currentTarget); onFocus?.(event); }}
       onBlur={event => { setPosition(null); onBlur?.(event); }}
       onClick={event => { setPosition(null); onClick?.(event); }} />
-    {position && createPortal(<span id={tooltipId} role="tooltip" className="pointer-events-none fixed z-[80] max-w-48 animate-content-reveal -translate-x-1/2 rounded-control bg-foreground px-2 py-1 text-center text-xs text-surface shadow-overlay" style={position}>{label}</span>, document.body)}
+    {position && createPortal(<span id={tooltipId} role="tooltip" className="pointer-events-none fixed z-[80] max-w-48 motion-safe:animate-content-reveal -translate-x-1/2 rounded-control bg-foreground px-2 py-1 text-center text-xs text-surface shadow-overlay" style={position}>{label}</span>, document.body)}
   </>;
 }
 

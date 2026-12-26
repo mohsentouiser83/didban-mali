@@ -1,5 +1,5 @@
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { Plane2Icon as PaperPlaneTiltIcon } from '@solar-icons/react/line-duotone/plane-2';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -66,7 +66,7 @@ export function ScheduleHistoryDialog({ companyId, item, onClose }: { companyId:
       {history.loading ? <SkeletonRows /> : history.error ? <ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="اجرا‌های زمان‌بندی‌شده" emptyContent={<EmptyState icon={<CalendarBlankIcon size={40} />} title="برنامه هنوز اجرا نشده است" />}><THead><tr><TH>زمان اجرا</TH><TH>نتیجه</TH><TH className="w-px"><span className="sr-only">تحویل</span></TH></tr></THead><tbody>
         {history.data?.length ? history.data.map((run) => <TR key={`${run.version}:${run.due_at}`} detail={run.record_id ? () => setDeliveryId(run.record_id!) : undefined}><TD className="whitespace-nowrap">{formatDateTime(run.due_at)}</TD><TD><Badge tone={run.status === 'succeeded' ? 'success' : 'warning'}>{run.outcome === 'delivery_queued' ? 'درخواست ثبت شد' : run.status === 'blocked' ? 'اجرا مسدود شد' : 'اجرا ثبت شد'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${formatDateTime(run.due_at)}`} actions={[...(run.record_id ? [{ id: 'view', label: "مشاهدهٔ تحویل", onSelect: () => setDeliveryId(run.record_id!) }] : [])]}/></TD></TR>) : null}
       </tbody></Table>}
-      {deliveryId ? <div className="rounded-panel bg-canvas p-3 space-y-2"><div className="flex justify-between gap-2"><h3 className="font-medium">وضعیت درخواست تحویل</h3><Button variant="ghost" onClick={() => setDeliveryId(undefined)}>بستن</Button></div>{selected.loading ? <SkeletonRows rows={2} /> : selected.error ? <ErrorState message={errorMessage(selected.error)} /> : selected.data ? <><p className="text-sm">{selected.data.recipient_name ?? 'گیرندهٔ ثبت‌شده'} · {channelLabels[selected.data.channel]}</p><DeliveryState delivery={selected.data} /></> : null}</div> : null}
+      {deliveryId ? <div className="rounded-panel border border-border bg-surface p-3 space-y-2"><div className="flex justify-between gap-2"><h3 className="font-medium">وضعیت درخواست تحویل</h3><Button variant="ghost" onClick={() => setDeliveryId(undefined)}>بستن</Button></div>{selected.loading ? <SkeletonRows rows={2} /> : selected.error ? <ErrorState message={errorMessage(selected.error)} /> : selected.data ? <><p className="text-sm">{selected.data.recipient_name ?? 'گیرندهٔ ثبت‌شده'} · {channelLabels[selected.data.channel]}</p><DeliveryState delivery={selected.data} /></> : null}</div> : null}
     </div>
   </Dialog>;
 }

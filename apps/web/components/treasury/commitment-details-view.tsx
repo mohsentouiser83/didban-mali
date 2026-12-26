@@ -5,8 +5,8 @@ import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail'
 import { SectionTabs } from '@/components/ui/section-tabs';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';

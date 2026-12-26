@@ -55,7 +55,7 @@ export function ReportDeliveryDialog({ companyId, saved, recipients, mode, onClo
     <Button id="delivery-confirm" busy={form.busy} onClick={confirm}>{review.interval !== null ? 'تأیید برنامهٔ تکرار‌شونده' : 'تأیید درخواست ارسال'}</Button>
   </div> : <Button className="w-full" onClick={prepareReview} disabled={!recipients.length}>بررسی درخواست</Button>}>
     <div className="grid gap-3">
-      <div className="rounded-panel bg-canvas p-3 space-y-1">
+      <div className="rounded-panel border border-border bg-surface p-3 space-y-1">
         <p className="font-medium wrap-anywhere">{saved.definition.title}</p>
         <div className="flex flex-wrap gap-2"><Badge>نسخهٔ {toPersianDigits(String(saved.version))}</Badge><Badge tone={saved.approved_by ? 'success' : 'warning'}>{saved.approved_by ? 'تأیید‌شده' : 'تأیید‌نشده'}</Badge></div>
       </div>

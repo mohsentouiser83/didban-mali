@@ -1,12 +1,12 @@
 'use client';
 
-import { FilesIcon } from '@phosphor-icons/react/dist/csr/Files';
-import { HourglassIcon } from '@phosphor-icons/react/dist/csr/Hourglass';
-import { ShoppingCartIcon } from '@phosphor-icons/react/dist/csr/ShoppingCart';
-import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
+import { DocumentsIcon as FilesIcon } from '@solar-icons/react/line-duotone/documents';
+import { HourglassIcon } from '@solar-icons/react/line-duotone/hourglass';
+import { CartLargeIcon as ShoppingCartIcon } from '@solar-icons/react/bold-duotone/cart-large';
+import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-duotone/users-group-two-rounded';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
+import { TagIcon } from '@solar-icons/react/line-duotone/tag';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';

@@ -1,12 +1,12 @@
 'use client';
 
-import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
-import { FilesIcon } from '@phosphor-icons/react/dist/csr/Files';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
-import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import Link from 'next/link';
+import { CoinsIcon } from '@solar-icons/react/line-duotone/coins';
+import { DocumentsIcon as FilesIcon } from '@solar-icons/react/line-duotone/documents';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { VerifiedCheckIcon as SealCheckIcon } from '@solar-icons/react/line-duotone/verified-check';
+import { NotebookBookmarkIcon as NotebookIcon } from '@solar-icons/react/bold-duotone/notebook-bookmark';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';

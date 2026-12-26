@@ -1,7 +1,7 @@
 'use client';
 
-import { MoneyIcon } from '@phosphor-icons/react/dist/csr/Money';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { BanknoteIcon as MoneyIcon } from '@solar-icons/react/line-duotone/banknote';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';

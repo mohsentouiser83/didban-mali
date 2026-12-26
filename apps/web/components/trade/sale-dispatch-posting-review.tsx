@@ -2,7 +2,7 @@
 import { DetailField } from '@/components/ui/field';
 import { detailIcon } from '@/components/ui/detail';
 
-import Link from 'next/link';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 
 import { PanelTitle } from '@/components/ui/panel';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';

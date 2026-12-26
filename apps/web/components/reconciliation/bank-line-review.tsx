@@ -29,7 +29,7 @@ export function BankLineReview({ record, accountName, onClose, onUpdated }: {
   }
   return <Dialog open title="بررسی تراکنش بانکی" size="lg" placement="end" onClose={onClose}>
     <div className="flex flex-col gap-5">
-      <dl className="grid gap-3 sm:grid-cols-2 rounded-panel bg-canvas p-4 text-sm">
+      <dl className="grid gap-3 sm:grid-cols-2 rounded-panel border border-border bg-surface p-4 text-sm">
         {[[ 'حساب', accountName ], ['تاریخ گردش', formatDate(record.value_date)], ['مبلغ', formatOrderAmount(record.amount_irr)],
           ['ماندهٔ تطبیق', formatOrderAmount(record.remaining_irr)], ['شناسه بانکی', record.external_id], ['شرح', record.description]].map(([label, value]) =>
           <div key={label} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="mt-1 break-words font-medium">{value}</dd></div>)}
@@ -45,7 +45,7 @@ export function BankLineReview({ record, accountName, onClose, onUpdated }: {
         </div>)}
       </section>}
       {record.reversed_matches.length > 0 && <section className="flex flex-col gap-2"><h3 className="font-medium">سابقهٔ تطبیق‌های لغو‌شده</h3>
-        {record.reversed_matches.map(({ match, reason, reversed_at }) => <div key={match.position} className="rounded-control bg-canvas p-3 text-sm">
+        {record.reversed_matches.map(({ match, reason, reversed_at }) => <div key={match.position} className="rounded-control border border-border bg-surface p-3 text-sm">
           <p>{formatOrderAmount(match.matched_amount_irr)} · ردیف {toPersianDigits(String(match.journal_position))} · {formatDate(reversed_at.slice(0, 10))}</p><p className="mt-1 text-muted">{reason}</p>
         </div>)}
       </section>}

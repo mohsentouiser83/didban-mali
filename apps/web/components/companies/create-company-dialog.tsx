@@ -1,7 +1,7 @@
 'use client';
 
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { useRouter } from 'next/navigation';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

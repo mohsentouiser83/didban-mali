@@ -48,7 +48,7 @@ export function WorkSummary({work}:{work:MonthlyWork}){
 export function WorkDetails({snapshot}:{snapshot:WorkSnapshot}){
   return <div className="grid gap-3">
     <p className="font-medium">{methodLabels[snapshot.method]} · {snapshot.evidence}</p>
-    {snapshot.segments.map(row=><section key={row.agreement_version} className="grid gap-2 rounded-control bg-canvas p-3">
+    {snapshot.segments.map(row=><section key={row.agreement_version} className="grid gap-2 rounded-control border border-border bg-surface p-3">
       <h3 className="font-medium">{intervalLabel(row)}</h3>
       <p className="text-sm">{wageLabels[row.wage_basis]} · {formatOrderAmount(row.base_wage_irr)}</p>
       <p className="text-sm">مزایای ثابت ۳۰ روز {row.fixed_benefits_irr===null?'نامشخص':formatOrderAmount(row.fixed_benefits_irr)}</p>
@@ -68,7 +68,7 @@ export function CalculationDetails({review}:{review:PayrollCalculation}){
   return <div className="grid gap-4">
     <p className="font-medium">کارکرد نسخهٔ {numberLabel(review.work_version)} · {methodLabels[work.method]}</p>
     <div className="grid gap-3">
-      {work.segments.map((row,index)=><section key={row.agreement_version} className="grid gap-2 rounded-control bg-canvas p-3">
+      {work.segments.map((row,index)=><section key={row.agreement_version} className="grid gap-2 rounded-control border border-border bg-surface p-3">
         <h3 className="font-medium">{intervalLabel(row)}</h3>
         <dl className="grid gap-2 text-sm">
           {(['base_wage_irr','benefits_irr','overtime_irr'] as const).map(key=>

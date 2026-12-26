@@ -1,7 +1,7 @@
 'use client';
 
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { MinusCircleIcon } from '@phosphor-icons/react/dist/csr/MinusCircle';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { MinusCircleIcon } from '@solar-icons/react/linear/minus-circle';
 
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { ACTION_ORDER, actionLabel } from '@/lib/access-labels';

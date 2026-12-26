@@ -1,9 +1,9 @@
 'use client';
 
-import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
-import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
-import { SidebarSimpleIcon } from '@phosphor-icons/react/dist/csr/SidebarSimple';
-import Link from 'next/link';
+import { ArrowRightIcon } from '@solar-icons/react/linear/arrow-right';
+import { SettingsIcon as GearSixIcon } from '@solar-icons/react/bold-duotone/settings';
+import { PanelRightIcon as SidebarSimpleIcon } from '@solar-icons/react/linear/panel-right';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
@@ -37,7 +37,7 @@ export function SettingsWorkspace({ children }: { children: ReactNode }) {
     const iconOnly = compact && !mobile;
     return <nav aria-label="ناوبری تنظیمات" className="flex flex-col gap-1" id={mobile ? undefined : 'settings-desktop-navigation'}>
       <Link href={returnTo} onClick={() => setMobileOpen(false)} aria-label="بازگشت به فضای کاری" title={iconOnly ? 'بازگشت به فضای کاری' : undefined}
-        className={cn('mb-3 flex min-h-11 items-center gap-2 rounded-control text-xs text-muted transition-colors motion-control hover:bg-primary-soft hover:text-primary', iconOnly ? 'justify-center' : 'px-2')}>
+        className={cn('mb-3 flex min-h-11 items-center gap-2 rounded-control text-xs text-muted motion-safe:transition-colors motion-control hover:bg-primary-soft hover:text-primary', iconOnly ? 'justify-center' : 'px-2')}>
         <ArrowRightIcon size={18} aria-hidden className="shrink-0" />
         <span className={iconOnly ? 'sr-only' : undefined}>بازگشت به فضای کاری</span>
       </Link>
@@ -47,7 +47,7 @@ export function SettingsWorkspace({ children }: { children: ReactNode }) {
         const selected = active?.id === category.id;
         return <Link key={category.id} href={settingsCategoryHref(company.company_id, category.id)} onClick={() => setMobileOpen(false)}
           aria-label={category.label} aria-current={selected ? 'page' : undefined} title={iconOnly ? category.label : undefined}
-          className={cn('flex min-h-11 items-center rounded-control text-sm transition-colors motion-control', iconOnly ? 'justify-center' : 'gap-2.5 px-2', selected ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground')}>
+          className={cn('flex min-h-11 items-center rounded-control text-sm motion-safe:transition-colors motion-control', iconOnly ? 'justify-center' : 'gap-2.5 px-2', selected ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground')}>
           <Icon size={18} aria-hidden className="shrink-0" />
           <span className={iconOnly ? 'sr-only' : 'min-w-0 leading-snug'}>{category.label}</span>
         </Link>;

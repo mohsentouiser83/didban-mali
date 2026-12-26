@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { accessApi } from '@/lib/api/access';
 import { chartApi } from '@/lib/api/chart';

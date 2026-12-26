@@ -2,9 +2,10 @@
 import { DetailField } from '@/components/ui/field';
 import { DetailActions, detailIcon } from '@/components/ui/detail';
 
-import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
+import { ClipboardTextIcon } from '@solar-icons/react/line-duotone/clipboard-text';
 import { useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';

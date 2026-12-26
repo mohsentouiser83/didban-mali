@@ -32,7 +32,7 @@ export function CashOperationReversals({ record, onUpdated }: { record: Treasury
       {prepare && <Button icon={detailIcon('transfer')} variant="destructive" onClick={() => setCreating(true)}>آماده‌سازی برگشت</Button>}</div>
     {reversals.loading ? <SkeletonRows rows={2} /> : reversals.error ? <ErrorState message={errorMessage(reversals.error)} action={<Button onClick={reversals.reload}>تلاش مجدد</Button>} /> :
       !reversals.data?.length ? <p className="text-sm text-muted">برگشتی ثبت نشده است.</p> :
-      reversals.data.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-canvas p-3">
+      reversals.data.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-surface p-3">
         <div><p>{formatDate(row.document_date)}</p><p className="text-sm text-muted">{row.reason}</p></div>
         <div className="flex items-center gap-2"><Badge tone={row.posted ? 'success' : 'warning'}>{row.posted ? 'ثبت قطعی' : record.status === 'reversed' ? 'پیش‌نویس بدون اثر' : 'پیش‌نویس'}</Badge>
           <Button icon={detailIcon('review')} variant="soft" onClick={() => setSelected(row)}>بررسی سند</Button></div>

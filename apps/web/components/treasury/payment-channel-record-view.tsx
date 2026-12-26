@@ -4,8 +4,8 @@ import { DetailActions, detailIcon } from '@/components/ui/detail';
 import { SectionTabs } from '@/components/ui/section-tabs';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { CreditCardIcon } from '@phosphor-icons/react/dist/csr/CreditCard';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
+import { CardIcon as CreditCardIcon } from '@solar-icons/react/line-duotone/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';

@@ -1,5 +1,5 @@
-import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
-import Link from 'next/link';
+import { Chart2Icon as ChartBarIcon } from '@solar-icons/react/bold-duotone/chart-2';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 
 import { EmptyState } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
@@ -30,7 +30,7 @@ function ReportSection({ section, report, journalPath, hasReference, hasDate, ha
   hasReference: boolean; hasDate: boolean; hasStatus: boolean; columnCount: number; amountIndices: number[];
 }) {
   return <>
-    <TR><TD colSpan={columnCount} className="bg-canvas font-medium">{section.label}</TD></TR>
+    <TR><TD colSpan={columnCount} className="bg-field font-medium">{section.label}</TD></TR>
     {!section.rows.length ? <TR><TD colSpan={columnCount} className="text-muted">داده‌ای در این بخش ثبت نشده است.</TD></TR> : null}
     {section.rows.map((row, index) => {
       const href = journalPath && row.journal_id

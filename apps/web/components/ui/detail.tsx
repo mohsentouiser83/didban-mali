@@ -1,46 +1,47 @@
 import type { ReactNode } from 'react';
-import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowDownLeft';
-import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowUpRight';
-import { ArrowsClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowsClockwise';
-import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
-import { BriefcaseIcon } from '@phosphor-icons/react/dist/csr/Briefcase';
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { ClockIcon } from '@phosphor-icons/react/dist/csr/Clock';
-import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
-import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
-import { CreditCardIcon } from '@phosphor-icons/react/dist/csr/CreditCard';
-import { DownloadSimpleIcon } from '@phosphor-icons/react/dist/csr/DownloadSimple';
-import { EqualsIcon } from '@phosphor-icons/react/dist/csr/Equals';
-import { FileIcon } from '@phosphor-icons/react/dist/csr/File';
-import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
-import { FilesIcon } from '@phosphor-icons/react/dist/csr/Files';
-import { FingerprintIcon } from '@phosphor-icons/react/dist/csr/Fingerprint';
-import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { LightningIcon } from '@phosphor-icons/react/dist/csr/Lightning';
-import { LinkSimpleIcon } from '@phosphor-icons/react/dist/csr/LinkSimple';
-import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
-import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
-import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
-import { MegaphoneIcon } from '@phosphor-icons/react/dist/csr/Megaphone';
-import { NotePencilIcon } from '@phosphor-icons/react/dist/csr/NotePencil';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
-import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
-import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
-import { TimerIcon } from '@phosphor-icons/react/dist/csr/Timer';
-import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
-import { WarehouseIcon } from '@phosphor-icons/react/dist/csr/Warehouse';
-import { XCircleIcon } from '@phosphor-icons/react/dist/csr/XCircle';
+import { ArrowLeftDownIcon as ArrowDownLeftIcon } from '@solar-icons/react/linear/arrow-left-down';
+import { ArrowRightUpIcon as ArrowUpRightIcon } from '@solar-icons/react/linear/arrow-right-up';
+import { RefreshIcon as ArrowsClockwiseIcon } from '@solar-icons/react/linear/refresh';
+import { TransferHorizontalIcon as ArrowsLeftRightIcon } from '@solar-icons/react/linear/transfer-horizontal';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { CaseRoundIcon as BriefcaseIcon } from '@solar-icons/react/line-duotone/case-round';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { CalendarMarkIcon as CalendarDotsIcon } from '@solar-icons/react/line-duotone/calendar-mark';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { ClockCircleIcon as ClockIcon } from '@solar-icons/react/line-duotone/clock-circle';
+import { HistoryIcon as ClockCounterClockwiseIcon } from '@solar-icons/react/line-duotone/history';
+import { CoinsIcon } from '@solar-icons/react/line-duotone/coins';
+import { CardIcon as CreditCardIcon } from '@solar-icons/react/line-duotone/card';
+import { DownloadMinimalisticIcon as DownloadSimpleIcon } from '@solar-icons/react/linear/download-minimalistic';
+import { EqualIcon as EqualsIcon } from '@solar-icons/react/linear/equal';
+import { FileIcon } from '@solar-icons/react/line-duotone/file';
+import { DocumentTextIcon as FileTextIcon } from '@solar-icons/react/line-duotone/document-text';
+import { DocumentsIcon as FilesIcon } from '@solar-icons/react/line-duotone/documents';
+import { FingerprintIcon } from '@solar-icons/react/line-duotone/fingerprint';
+import { SettingsIcon as GearSixIcon } from '@solar-icons/react/bold-duotone/settings';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { BoltIcon as LightningIcon } from '@solar-icons/react/line-duotone/bolt';
+import { LinkMinimalisticIcon as LinkSimpleIcon } from '@solar-icons/react/linear/link-minimalistic';
+import { ListUnorderedIcon as ListBulletsIcon } from '@solar-icons/react/linear/list-unordered';
+import { MagnifierIcon as MagnifyingGlassIcon } from '@solar-icons/react/linear/magnifier';
+import { MapPointIcon as MapPinIcon } from '@solar-icons/react/line-duotone/map-point';
+import { MegaphoneIcon } from '@solar-icons/react/line-duotone/megaphone';
+import { ClipboardPenIcon as NotePencilIcon } from '@solar-icons/react/line-duotone/clipboard-pen';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
+import { LayersIcon as StackIcon } from '@solar-icons/react/line-duotone/layers';
+import { TagIcon } from '@solar-icons/react/line-duotone/tag';
+import { StopwatchIcon as TimerIcon } from '@solar-icons/react/line-duotone/stopwatch';
+import { UserCircleIcon } from '@solar-icons/react/bold-duotone/user-circle';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
+import { BoxMinimalisticIcon as WarehouseIcon } from '@solar-icons/react/line-duotone/box-minimalistic';
+import { CloseCircleIcon as XCircleIcon } from '@solar-icons/react/line-duotone/close-circle';
 
 import { cn } from '@/lib/cn';
 import { DetailField } from './field';
+import { MetricValue } from './metric-card';
 import { Panel } from './panel';
 
 const icons = {
@@ -107,7 +108,7 @@ export function DetailFields({ fields, className }: {
 
 export function DetailActions({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4 not-has-[a,button]:hidden max-sm:[&>*]:max-w-full">
+    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4 motion-surface not-has-[a,button]:hidden max-sm:[&>*]:max-w-full">
       {children}
     </div>
   );
@@ -128,7 +129,9 @@ export function DetailSummary({ label, amountLabel, amount, unit, extra, childre
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-4 border-t border-accent/30 pt-3 @min-[42rem]:flex-col @min-[42rem]:items-end @min-[42rem]:border-t-0 @min-[42rem]:border-s @min-[42rem]:ps-8 @min-[42rem]:pt-0">
           <div className="grid min-w-0 gap-1 @min-[42rem]:max-w-80">
             <span className="text-sm text-muted">{amountLabel}</span>
-            <bdi className="text-xl font-semibold tabular-nums text-primary wrap-anywhere @min-[42rem]:text-[28px]">{amount} {unit && <span className="text-sm font-normal">{unit}</span>}</bdi>
+            <MetricValue value={amount}>
+              <bdi className="text-xl font-semibold tabular-nums text-primary wrap-anywhere @min-[42rem]:text-[28px]">{amount} {unit && <span className="text-sm font-normal">{unit}</span>}</bdi>
+            </MetricValue>
           </div>
           {extra}
         </div>
@@ -146,7 +149,7 @@ export function DetailIdentity({ reference, status, title, date, location, versi
   version: string;
 }) {
   return (
-    <div className="min-w-0 space-y-3">
+    <div className="min-w-0 space-y-3 motion-surface">
       <div className="flex flex-wrap items-center gap-2">
         <bdi dir="ltr" className="font-mono text-sm font-medium text-primary">{reference}</bdi>
         {status}

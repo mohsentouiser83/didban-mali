@@ -1,12 +1,12 @@
 'use client';
 
-import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
-import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
-import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
-import { GlobeIcon } from '@phosphor-icons/react/dist/csr/Globe';
-import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
-import { TrendDownIcon } from '@phosphor-icons/react/dist/csr/TrendDown';
-import { TrendUpIcon } from '@phosphor-icons/react/dist/csr/TrendUp';
+import { CalendarMarkIcon as CalendarDotsIcon } from '@solar-icons/react/line-duotone/calendar-mark';
+import { GraphUpIcon as ChartLineIcon } from '@solar-icons/react/bold-duotone/graph-up';
+import { DollarMinimalisticIcon as CurrencyCircleDollarIcon } from '@solar-icons/react/line-duotone/dollar-minimalistic';
+import { GlobalIcon as GlobeIcon } from '@solar-icons/react/line-duotone/global';
+import { ListUnorderedIcon as ListBulletsIcon } from '@solar-icons/react/linear/list-unordered';
+import { CourseDownIcon as TrendDownIcon } from '@solar-icons/react/linear/course-down';
+import { CourseUpIcon as TrendUpIcon } from '@solar-icons/react/linear/course-up';
 import { SectionTabs, TabContent } from '@/components/ui/section-tabs';
 
 import { useState } from 'react';
@@ -95,7 +95,7 @@ export function ExchangeView(){
         {canPrepare&&<Button className="justify-self-start" busy={busy} onClick={prepare}>آماده‌سازی پیش‌نویس تسعیر</Button>}
         <FormMessage>{formError}</FormMessage>
         </>}
-        {draft&&<div className="grid gap-3 rounded-panel bg-canvas p-4"><h3 className="font-medium">پیش‌نویس سند تسعیر</h3><JournalPostingReview journal={draft}/></div>}
+        {draft&&<div className="grid gap-3 rounded-panel border border-border bg-surface p-4"><h3 className="font-medium">پیش‌نویس سند تسعیر</h3><JournalPostingReview journal={draft}/></div>}
         </TabContent></Panel> }
     ]}/>
   </>;

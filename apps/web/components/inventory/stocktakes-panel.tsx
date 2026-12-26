@@ -1,9 +1,9 @@
 'use client';
 
-import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck';
-import { WarehouseIcon } from '@phosphor-icons/react/dist/csr/Warehouse';
+import { ClipboardTextIcon } from '@solar-icons/react/line-duotone/clipboard-text';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { VerifiedCheckIcon as SealCheckIcon } from '@solar-icons/react/line-duotone/verified-check';
+import { BoxMinimalisticIcon as WarehouseIcon } from '@solar-icons/react/line-duotone/box-minimalistic';
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -11,7 +11,7 @@ import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { PageHeader } from '@/components/ui/page-header';
-import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
+import { ArchiveDownIcon as ArchiveBoxIcon } from '@solar-icons/react/bold-duotone/archive-down';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
@@ -86,7 +86,7 @@ function CountEditor({items,warehouses,onClose,onSaved}:{items:MasterRecord[];wa
 function CountLineEditor({line,index,items,update,remove}:{line:CountLineInput;index:number;items:MasterRecord[];update:(line:CountLineInput)=>void;remove?:()=>void}){
   const {company:{company_id:id}}=useCompany();
   const lots=useResource(line.item_id?`count-lots:${id}:${line.item_id}`:null,(signal)=>inventoryOperationsApi.lots(id,line.item_id,signal));
-  return <section className="rounded-control bg-canvas p-3 space-y-3">
+  return <section className="rounded-control border border-border bg-surface p-3 space-y-3">
     <SelectField id={`count-item-${index}`} label="کالا" required value={line.item_id} placeholder="انتخاب" options={items.filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))} onChange={(e)=>update({...line,item_id:e.target.value,lot_id:null})}/>
     {lots.data?.length?<SelectField id={`count-lot-${index}`} label="سری / بچ" value={line.lot_id??''} options={[{value:'',label:'بدون سری'},...lots.data.map((lot)=>({value:lot.id,label:lot.lot_code}))]} onChange={(e)=>update({...line,lot_id:e.target.value||null})}/>:null}
     <SelectField id={`count-state-${index}`} label="وضعیت" value={line.stock_state} options={[{value:'available',label:'در انبار'},{value:'quarantined',label:'قرنطینه'}]} onChange={(e)=>update({...line,stock_state:e.target.value as CountLineInput['stock_state']})}/>

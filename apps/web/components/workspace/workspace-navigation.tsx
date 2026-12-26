@@ -1,17 +1,19 @@
 'use client';
 
-import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
-import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
-import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
-import { HouseIcon } from '@phosphor-icons/react/dist/csr/House';
-import { ListIcon } from '@phosphor-icons/react/dist/csr/List';
-import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
-import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { ChartPieSliceIcon } from '@phosphor-icons/react/dist/csr/ChartPieSlice';
-import Link from 'next/link';
+import { BoxIcon as ArchiveBoxIcon } from '@solar-icons/react/bold-duotone/box';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { AltArrowDownIcon as CaretDownIcon } from '@solar-icons/react/linear/alt-arrow-down';
+import { Chart2Icon as ChartBarIcon } from '@solar-icons/react/bold-duotone/chart-2';
+import { HomeAngleIcon as HouseIcon } from '@solar-icons/react/bold-duotone/home-angle';
+import { HamburgerMenuIcon as ListIcon } from '@solar-icons/react/linear/hamburger-menu';
+import { NotebookBookmarkIcon as NotebookIcon } from '@solar-icons/react/bold-duotone/notebook-bookmark';
+import { PanelRightCloseIcon } from '@solar-icons/react/linear/panel-right-close';
+import { PanelRightOpenIcon } from '@solar-icons/react/linear/panel-right-open';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
+import { UsersGroupRoundedIcon as UsersThreeIcon } from '@solar-icons/react/bold-duotone/users-group-rounded';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { PieChart2Icon as ChartPieSliceIcon } from '@solar-icons/react/bold-duotone/pie-chart-2';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { usePathname } from 'next/navigation';
 import { useId, useState } from 'react';
 
@@ -133,7 +135,7 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
           if (compact && !mobile) setCompact(false);
           setDisclosures(previous => ({ ...previous, [href]: { path: pathname, expanded: !expanded } }));
         };
-        const rowStyles = cn('relative flex min-h-11 items-center rounded-control text-sm transition-colors motion-control',
+        const rowStyles = cn('relative flex min-h-11 items-center rounded-control text-sm motion-press',
           (grouped || active) && 'font-medium',
           active ? 'bg-primary-soft text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground',
           !mobile && compact ? 'mx-auto size-11 justify-center' : 'gap-3 px-3');
@@ -162,7 +164,7 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
                   const selected = current === section.href;
                   return <Link key={section.href} href={section.href} aria-current={selected ? 'page' : undefined}
                     onClick={mobile ? () => setOpen(false) : undefined}
-                    className={cn('flex min-h-11 items-center rounded-control px-3 py-1.5 text-sm leading-6 transition-colors motion-control', selected ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground')}>
+                    className={cn('flex min-h-11 items-center rounded-control px-3 py-1.5 text-sm leading-6 motion-press', selected ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground')}>
                     {section.label}
                   </Link>;
                 })}
@@ -204,11 +206,7 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
           aria-controls="workspace-desktop-navigation"
           title={toggleLabel}
           icon={
-            <svg aria-hidden className="size-5 rtl:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-              <rect x={3} y={3} width={18} height={18} rx={2} />
-              <path d="M9 3v18" />
-              <path d={compact ? 'm14 9 3 3-3 3' : 'm16 15-3-3 3-3'} />
-            </svg>
+            compact ? <PanelRightOpenIcon size={20} aria-hidden /> : <PanelRightCloseIcon size={20} aria-hidden />
           }
           onClick={() => setCompact((value) => !value)}
         />

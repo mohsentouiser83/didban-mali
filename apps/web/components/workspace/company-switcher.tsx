@@ -1,10 +1,10 @@
 'use client';
 
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
-import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { AltArrowDownIcon as CaretDownIcon } from '@solar-icons/react/linear/alt-arrow-down';
+import { CheckIcon } from '@solar-icons/react/linear/check';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-duotone/users-group-two-rounded';
 import { useState } from 'react';
 
 import { CreateCompanyDialog } from '@/components/companies/create-company-dialog';
@@ -31,7 +31,7 @@ export function CompanySwitcher({ companies, active, canCreate, allowManufacturi
         title={active?.name} aria-haspopup="dialog" aria-expanded={!!anchor} onClick={event => setAnchor(anchor ? null : event.currentTarget)}>
         <BuildingsIcon size={18} className="shrink-0 text-muted" aria-hidden />
         <span className="min-w-0 flex-1 truncate text-start">{active?.name ?? 'شرکت‌ها'}</span>
-        <CaretDownIcon size={16} className={cn("shrink-0 text-muted transition-transform motion-control", anchor && "rotate-180")} aria-hidden />
+        <CaretDownIcon size={16} className={cn("shrink-0 text-muted motion-safe:transition-transform motion-control", anchor && "rotate-180")} aria-hidden />
       </Button>
       <OverlayPresence>{anchor && (
         <Popover anchor={anchor} title="تغییر شرکت" onClose={() => setAnchor(null)} width={340} footer={canCreate ? (

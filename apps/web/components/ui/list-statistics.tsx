@@ -1,4 +1,4 @@
-import type { Icon } from '@phosphor-icons/react';
+import type { Icon } from '@solar-icons/react/lib/types';
 import { toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, sumRialAmounts } from '@/lib/journal-format';
 import { MetricCard, MetricGrid } from './metric-card';
@@ -43,8 +43,8 @@ export function ListStatistics({ statistics, rows }: { statistics: ListStatistic
       <MetricGrid loading={statistics.loading}>
         {statistics.metrics.map(metric => {
           const value = statistics.loading ? null : metricValue(metric, rows);
-          return <MetricCard key={metric.label} label={metric.label} icon={metric.icon}>
-            {statistics.loading ? <span aria-hidden className="h-7 w-24 animate-pulse rounded-control bg-border motion-reduce:animate-none" />
+          return <MetricCard key={metric.label} label={metric.label} icon={metric.icon} value={value ?? (statistics.loading ? 'loading' : 'missing')}>
+            {statistics.loading ? <span aria-hidden className="h-7 w-24 rounded-control bg-field-hover motion-safe:animate-loading" />
               : value === null ? <span className="text-sm text-warning">نامشخص · دادهٔ ناقص</span>
               : <><bdi className="text-xl wrap-anywhere">{value}</bdi>
                 {metric.kind === 'sum' && <span className="text-xs font-normal text-muted">ریال</span>}</>}

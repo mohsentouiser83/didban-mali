@@ -1,7 +1,7 @@
 'use client';
 
-import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
-import Link from 'next/link';
+import { AltArrowLeftIcon as CaretLeftIcon } from '@solar-icons/react/linear/alt-arrow-left';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';

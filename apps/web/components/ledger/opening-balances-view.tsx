@@ -1,12 +1,12 @@
 'use client';
 
-import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowDownLeft';
-import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowUpRight';
-import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
-import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
-import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
+import { ArrowLeftDownIcon as ArrowDownLeftIcon } from '@solar-icons/react/linear/arrow-left-down';
+import { ArrowRightUpIcon as ArrowUpRightIcon } from '@solar-icons/react/linear/arrow-right-up';
+import { ListUnorderedIcon as ListBulletsIcon } from '@solar-icons/react/linear/list-unordered';
+import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-duotone/users-group-two-rounded';
+import { NotebookBookmarkIcon as NotebookIcon } from '@solar-icons/react/bold-duotone/notebook-bookmark';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 
 import { JournalEditorView } from '@/components/ledger/journal-editor-view';
 import { Button, ButtonLink } from '@/components/ui/button';

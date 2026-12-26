@@ -1,11 +1,11 @@
 'use client';
 
-import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowCounterClockwise';
-import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowDownLeft';
-import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowUpRight';
-import { MoneyIcon } from '@phosphor-icons/react/dist/csr/Money';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { useRouter } from 'next/navigation';
+import { RestartIcon as ArrowCounterClockwiseIcon } from '@solar-icons/react/linear/restart';
+import { ArrowLeftDownIcon as ArrowDownLeftIcon } from '@solar-icons/react/linear/arrow-left-down';
+import { ArrowRightUpIcon as ArrowUpRightIcon } from '@solar-icons/react/linear/arrow-right-up';
+import { BanknoteIcon as MoneyIcon } from '@solar-icons/react/line-duotone/banknote';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';

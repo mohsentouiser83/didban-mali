@@ -1,11 +1,11 @@
 'use client';
 
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
-import { LockIcon } from '@phosphor-icons/react/dist/csr/Lock';
-import { LockOpenIcon } from '@phosphor-icons/react/dist/csr/LockOpen';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { CalendarMarkIcon as CalendarDotsIcon } from '@solar-icons/react/line-duotone/calendar-mark';
+import { LockIcon } from '@solar-icons/react/line-duotone/lock';
+import { LockUnlockedIcon as LockOpenIcon } from '@solar-icons/react/line-duotone/lock-unlocked';
 import { useState } from 'react';
-import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
+import { LockKeyholeIcon as LockKeyIcon } from '@solar-icons/react/line-duotone/lock-keyhole';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog, DialogPresence } from '@/components/ui/dialog';

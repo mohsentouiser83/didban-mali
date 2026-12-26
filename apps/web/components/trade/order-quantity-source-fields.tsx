@@ -48,7 +48,7 @@ export function OrderQuantitySourceFields({fieldId,itemId,source,disabled,onItem
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" disabled={disabled} onClick={()=>setExpanded(!expanded)}>{expanded?'بستن ورود با واحد دیگر':'بارکد یا واحد دیگر'}</Button>
       {source?<span className="text-sm text-muted">{formatOrderQuantity(source.quantity)} {source.unit??'واحد پایه'} {source.barcode?<bdi>{source.barcode}</bdi>:null}</span>:null}</div>
-    {expanded?<div className="grid gap-3 rounded-control bg-canvas p-3 sm:grid-cols-2">
+    {expanded?<div className="grid gap-3 rounded-control border border-border bg-surface p-3 sm:grid-cols-2">
       <TextField id={`${fieldId}-barcode`} label="بارکد کالا" ltr value={barcode} onChange={(e)=>setBarcode(e.target.value)} error={fieldErrors.barcode??errors[`${field}.barcode`]} disabled={disabled||busy} onKeyDown={(e)=>{if(e.key==='Enter'){e.preventDefault();void lookup();}}}/>
       <Button className="self-end" variant="secondary" busy={busy} disabled={disabled} onClick={()=>void lookup()}>یافتن کالا</Button>
       {itemId?<>

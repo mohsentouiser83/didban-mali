@@ -5,7 +5,7 @@ import { DetailActions, detailIcon } from '@/components/ui/detail';
 import { TabContent } from '@/components/ui/section-tabs';
 
 import { ViewTabs } from '@/components/ui/selection';
-import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
+import { Plane2Icon as PaperPlaneTiltIcon } from '@solar-icons/react/line-duotone/plane-2';
 import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';

@@ -3,7 +3,7 @@
 import { TabContent } from '@/components/ui/section-tabs';
 
 import { ViewTabs } from '@/components/ui/selection';
-import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
+import { Chart2Icon as ChartBarIcon } from '@solar-icons/react/bold-duotone/chart-2';
 import { useState } from 'react';
 
 import { Button, ButtonLink } from '@/components/ui/button';

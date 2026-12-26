@@ -2,10 +2,10 @@
 import { DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { TableDownloadMenu } from '@/components/ui/workbook-export-link';
-import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { Chart2Icon as ChartBarIcon } from '@solar-icons/react/bold-duotone/chart-2';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';

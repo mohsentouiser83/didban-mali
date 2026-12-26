@@ -7,7 +7,8 @@ import { provinceLabel } from '@/lib/report-widget-catalog';
 
 export type ChartTheme = { primary: string; analytical: string; accent: string; foreground: string; muted: string; border: string; surface: string; canvas: string; danger: string; warning: string; success: string; font: string };
 export type ChartDatum = { name?: string; value: number | string | null | (number | string | null)[]; pointIndex?: number; itemStyle?: { color?: string }; group?: string; pivot?: string };
-export type ChartModel = { option?: EChartsOption; limitation?: string };
+export type ChartPoint = { datum: ChartDatum; label: string };
+export type ChartModel = { option?: EChartsOption; limitation?: string; track?: { name: string; points: ChartPoint[] } };
 export type ChartContext = {
   dataset: StudioDataset; widget: StudioWidget; theme: ChartTheme;
   values: (point: StudioChartPoint, measure?: number) => number | null;
@@ -45,7 +46,7 @@ export function chartBase(ctx: ChartContext): EChartsOption {
     color: [theme.primary, theme.analytical, theme.accent, theme.warning, theme.danger, theme.success],
     textStyle: { fontFamily: theme.font, color: theme.foreground, fontSize: 12 },
     aria: { enabled: true, label: { description: `${dataset.title}، ${unit}، ${toPersianDigits(String(dataset.points.length))} ردیف داده` }, decal: { show: true } },
-    tooltip: { trigger: 'item', renderMode: 'richText', confine: true, backgroundColor: theme.surface, borderColor: theme.border, textStyle: { color: theme.foreground, fontFamily: theme.font },
+    tooltip: { trigger: 'item', renderMode: 'richText', confine: true, shadowBlur: 0, backgroundColor: theme.surface, borderColor: theme.border, textStyle: { color: theme.foreground, fontFamily: theme.font },
       formatter: (raw) => {
         const params = Array.isArray(raw) ? raw : [raw];
         return params.map((item) => {

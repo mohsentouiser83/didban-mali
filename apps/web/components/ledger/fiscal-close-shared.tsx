@@ -1,7 +1,7 @@
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
-import { WarningIcon } from '@phosphor-icons/react/dist/csr/Warning';
-import { WarningCircleIcon } from '@phosphor-icons/react/dist/csr/WarningCircle';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { ChecklistIcon as ListChecksIcon } from '@solar-icons/react/linear/checklist';
+import { DangerTriangleIcon as WarningIcon } from '@solar-icons/react/line-duotone/danger-triangle';
+import { DangerCircleIcon as WarningCircleIcon } from '@solar-icons/react/line-duotone/danger-circle';
 import { liquidityLabel } from '@/components/treasury/liquidity-shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

@@ -120,7 +120,7 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
         <SelectField id="transfer-create-destination_id" label="مقصد وجه" required placeholder="انتخاب بانک یا صندوق" value={destinationId}
           options={options.filter(row => row.value !== sourceId)} onChange={(event) => setDestinationId(event.target.value)} error={fieldErrors.destination_id} />
       </div>
-      {!loading && !loadError && instruments.length < 2 && <div className="flex flex-col items-start gap-2 rounded-control bg-canvas p-3 text-sm">
+      {!loading && !loadError && instruments.length < 2 && <div className="flex flex-col items-start gap-2 rounded-control border border-border bg-surface p-3 text-sm">
         برای ثبت انتقال، دو حساب یا صندوق ریالی فعال لازم است.
         <div className="flex flex-wrap gap-2">{can('bank_accounts', 'create') && <ButtonLink href={`/companies/${id}/settings/master-data/bank_account`}>حساب‌های بانکی</ButtonLink>}
           {can('cashboxes', 'create') && <ButtonLink href={`/companies/${id}/settings/master-data/cash_box`}>صندوق‌ها</ButtonLink>}</div>

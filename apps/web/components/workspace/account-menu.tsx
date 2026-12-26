@@ -1,13 +1,14 @@
 'use client';
 
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
-import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
-import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
-import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { HistoryIcon as ClockCounterClockwiseIcon } from '@solar-icons/react/line-duotone/history';
+import { AltArrowDownIcon as CaretDownIcon } from '@solar-icons/react/linear/alt-arrow-down';
+import { UserCircleIcon } from '@solar-icons/react/bold-duotone/user-circle';
+import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-duotone/users-group-two-rounded';
 import { useState } from 'react';
 
 import { Button, ButtonLink } from '@/components/ui/button';
+import { IconCredits } from '@/components/ui/icon-credits';
 import { OverlayPresence } from '@/components/ui/overlay-presence';
 import { Popover } from '@/components/ui/popover';
 import { Badge } from '@/components/ui/badge';
@@ -33,10 +34,10 @@ export function AccountMenu({ user, company }: { user: User; company?: Company }
       onClick={event => anchor ? close() : setAnchor(event.currentTarget)}>
       {avatar}
       <span className="hidden max-w-32 truncate text-sm font-medium lg:block">{name}</span>
-      <CaretDownIcon size={14} aria-hidden className={cn('me-1 shrink-0 text-muted transition-transform motion-control', anchor && 'rotate-180')} />
+      <CaretDownIcon size={14} aria-hidden className={cn('me-1 shrink-0 text-muted motion-safe:transition-transform motion-control', anchor && 'rotate-180')} />
     </Button>
     <OverlayPresence>{anchor && <Popover anchor={anchor} title={name} onClose={close} width={288} icon={avatar} className="rounded-2xl shadow-2xl"
-      footer={<SignOutButton />}>
+      footer={<><SignOutButton /><IconCredits /></>}>
       <p dir="ltr" className="break-all text-start text-xs text-muted">{user.email}</p>
       {company && <div className="mt-3"><Badge tone="primary" icon={<BuildingsIcon size={13} aria-hidden />}><span className="max-w-48 truncate">{company.name}</span></Badge></div>}
       {(company || user.is_installation_admin) && <nav aria-label="حساب کاربری" className="mt-3 grid gap-1 border-t border-border pt-2">

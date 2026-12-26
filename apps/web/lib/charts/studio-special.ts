@@ -110,7 +110,7 @@ export function heatmap(ctx: ChartContext): ChartModel {
   const values = data.map((item) => item.value[2]);
   const min = Math.min(...values), max = Math.max(...values);
   return { option: { legend: { show: false }, grid: { top: 20, bottom: 56, left: 10, right: 12, containLabel: true }, xAxis: { ...categoryAxis(ctx, xs), splitArea: { show: true } }, yAxis: { ...categoryAxis(ctx, ys), inverse: true, splitArea: { show: true } },
-    visualMap: { min, max: max === min ? min + 1 : max, dimension: 2, calculable: true, orient: 'horizontal', left: 'center', bottom: 0, inRange: { color: [ctx.theme.canvas, ctx.theme.accent, ctx.theme.primary] }, textStyle: { color: ctx.theme.muted }, formatter: (value) => value == null ? '—' : ctx.format(typeof value === 'string' || typeof value === 'number' ? value : String(value)) },
+    visualMap: { min, max: max === min ? min + 1 : max, dimension: 2, calculable: true, orient: 'horizontal', left: 'center', bottom: 0, inRange: { color: [ctx.theme.canvas, ctx.theme.primary, ctx.theme.analytical] }, textStyle: { color: ctx.theme.muted }, formatter: (value) => value == null ? '—' : ctx.format(typeof value === 'string' || typeof value === 'number' ? value : String(value)) },
     series: [{ type: 'heatmap', data, itemStyle: { borderWidth: 1, borderColor: ctx.theme.surface }, emphasis: { itemStyle: { borderColor: ctx.theme.primary, borderWidth: 2 } } }] } };
 }
 
@@ -178,6 +178,6 @@ export function mapChart(ctx: ChartContext): ChartModel {
   const data = [...groups].flatMap(([name, group]) => group.complete ? [{ name, value: group.value, pointIndex: group.indices.length === 1 ? group.indices[0] : undefined }] : []);
   if (!data.length) return { limitation: 'دادهٔ معتبر با استان مشخص وجود ندارد.' };
   const values = data.map(({ value }) => value), min = Math.min(...values), max = Math.max(...values);
-  const option: EChartsOption = { legend: { show: false }, visualMap: { min, max: min === max ? max + 1 : max, left: 'center', bottom: 0, orient: 'horizontal', inRange: { color: [ctx.theme.accent, ctx.theme.primary] }, textStyle: { color: ctx.theme.muted }, formatter: (value) => value == null ? '—' : ctx.format(typeof value === 'string' || typeof value === 'number' ? value : String(value)) }, series: [{ type: 'map', map: 'iran-provinces', nameProperty: 'shapeName', roam: false, data, top: 8, bottom: 58, itemStyle: { areaColor: ctx.theme.canvas, borderColor: ctx.theme.border }, emphasis: { label: { show: true, formatter: (params) => provinceLabel(params.name) }, itemStyle: { areaColor: ctx.theme.accent } } }] };
+  const option: EChartsOption = { legend: { show: false }, visualMap: { min, max: min === max ? max + 1 : max, left: 'center', bottom: 0, orient: 'horizontal', inRange: { color: [ctx.theme.primary, ctx.theme.analytical] }, textStyle: { color: ctx.theme.muted }, formatter: (value) => value == null ? '—' : ctx.format(typeof value === 'string' || typeof value === 'number' ? value : String(value)) }, series: [{ type: 'map', map: 'iran-provinces', nameProperty: 'shapeName', roam: false, data, top: 8, bottom: 58, itemStyle: { areaColor: ctx.theme.canvas, borderColor: ctx.theme.border }, emphasis: { label: { show: true, formatter: (params) => provinceLabel(params.name) }, itemStyle: { areaColor: ctx.theme.accent } } }] };
   return { option };
 }

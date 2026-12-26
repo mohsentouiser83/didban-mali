@@ -6,9 +6,9 @@ import { SectionTabs } from '@/components/ui/section-tabs';
 
 import {useSearchParams} from 'next/navigation';
 
-import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
-import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
-import Link from 'next/link';
+import { ArchiveDownIcon as ArchiveBoxIcon } from '@solar-icons/react/bold-duotone/archive-down';
+import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import { useState } from 'react';
 
 import { Button, ButtonLink } from '@/components/ui/button';

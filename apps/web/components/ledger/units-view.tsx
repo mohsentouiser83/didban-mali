@@ -1,7 +1,7 @@
 'use client';
 
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { RulerIcon } from '@phosphor-icons/react/dist/csr/Ruler';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { RulerIcon } from '@solar-icons/react/line-duotone/ruler';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

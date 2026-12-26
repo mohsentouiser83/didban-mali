@@ -1,11 +1,11 @@
 'use client';
 
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
-import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
-import { LockKeyOpenIcon } from '@phosphor-icons/react/dist/csr/LockKeyOpen';
-import { NotePencilIcon } from '@phosphor-icons/react/dist/csr/NotePencil';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { HistoryIcon as ClockCounterClockwiseIcon } from '@solar-icons/react/line-duotone/history';
+import { LockKeyholeIcon as LockKeyIcon } from '@solar-icons/react/line-duotone/lock-keyhole';
+import { LockKeyholeUnlockedIcon as LockKeyOpenIcon } from '@solar-icons/react/line-duotone/lock-keyhole-unlocked';
+import { ClipboardPenIcon as NotePencilIcon } from '@solar-icons/react/line-duotone/clipboard-pen';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
 import { useState, type FormEvent } from 'react';
 
 import { FiscalMonthsDialog, PeriodEventList } from '@/components/ledger/fiscal-months-dialog';

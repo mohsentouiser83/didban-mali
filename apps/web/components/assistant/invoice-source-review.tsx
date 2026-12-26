@@ -49,7 +49,7 @@ export function InvoiceSourceReview({ sourceId, onClose, onUpdated }: { sourceId
       {hints.data && <div className="space-y-2 text-sm">
         {hints.data.counterparties.length > 0 && <p>طرف حساب احتمالی: {hints.data.counterparties.map((row) => row.name).join('، ')}</p>}
         {hints.data.accounts.length > 0 && <p>حساب احتمالی: {hints.data.accounts.map((row) => `${row.code} · ${row.name}`).join('، ')}</p>}
-        {hints.data.possible_duplicates.map((row) => <p key={row.invoice_id} className="rounded-control bg-canvas p-2 text-warning">صورت‌حساب احتمالاً تکراری · {row.reference} · {formatDate(row.document_date)} · {formatJournalAmount(row.booked_amount_irr, 'IRR')} ریال</p>)}
+        {hints.data.possible_duplicates.map((row) => <p key={row.invoice_id} className="rounded-control bg-warning-soft p-2 text-warning">صورت‌حساب احتمالاً تکراری · {row.reference} · {formatDate(row.document_date)} · {formatJournalAmount(row.booked_amount_irr, 'IRR')} ریال</p>)}
         {hints.data.limitations.map((limit) => <p key={limit} className="text-warning">{limitationLabels[limit] ?? limit}</p>)}
       </div>}
       {snapshot?.extraction?.questions.map((question, index) => <p key={index} className="text-sm text-warning">{question}</p>)}

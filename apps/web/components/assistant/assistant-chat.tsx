@@ -1,13 +1,13 @@
 'use client';
 
-import { ChatCircleDotsIcon } from '@phosphor-icons/react/dist/csr/ChatCircleDots';
-import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
-import { XIcon } from '@phosphor-icons/react/dist/csr/X';
-import { MicrophoneIcon } from '@phosphor-icons/react/dist/csr/Microphone';
-import { PaperclipIcon } from '@phosphor-icons/react/dist/csr/Paperclip';
-import { ArrowsOutIcon } from '@phosphor-icons/react/dist/csr/ArrowsOut';
-import { ArrowsInIcon } from '@phosphor-icons/react/dist/csr/ArrowsIn';
-import { ListMagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/ListMagnifyingGlass';
+import { ChatRoundDotsIcon as ChatCircleDotsIcon } from '@solar-icons/react/bold-duotone/chat-round-dots';
+import { Plane2Icon as PaperPlaneTiltIcon } from '@solar-icons/react/line-duotone/plane-2';
+import { CloseIcon as XIcon } from '@solar-icons/react/linear/close';
+import { MicrophoneIcon } from '@solar-icons/react/line-duotone/microphone';
+import { PaperclipIcon } from '@solar-icons/react/linear/paperclip';
+import { MaximizeIcon as ArrowsOutIcon } from '@solar-icons/react/linear/maximize';
+import { MinimizeIcon as ArrowsInIcon } from '@solar-icons/react/linear/minimize';
+import { FileSearchIcon as ListMagnifyingGlassIcon } from '@solar-icons/react/line-duotone/file-search';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -207,9 +207,9 @@ export function AssistantChat({ navigation, children, header }: {
             ...(can('settlements','create') && can('purchasing','view') ? ['پیش‌نویس پرداخت'] : []),
           ].map((text) => <Button key={text} variant="soft" disabled={busy} onClick={() => void send(text)}>{text}</Button>)}</div>
         </div>}
-        {history.data?.map((row) => <div key={row.id} className="space-y-2">
+        {history.data?.map((row) => <div key={row.id} className="space-y-2 motion-surface">
           <div className="ms-7 rounded-control bg-primary-soft px-3 py-2 text-sm wrap-anywhere">{row.message ?? row.result?.title ?? operations[row.operation] ?? row.operation}{row.channel && row.channel !== 'application' && <span className="block text-xs text-muted">{row.channel === 'telegram' ? 'تلگرام' : 'بله'}</span>}</div>
-          <div className="me-4 space-y-2 rounded-control border border-border bg-canvas p-3">
+          <div className="me-4 space-y-2 rounded-control border border-border bg-surface p-3">
             {row.status === 'waiting' ? <><Badge tone="warning">در انتظار پاسخ</Badge><p className="text-sm">{row.question}</p><Button variant="soft" disabled={busy} onClick={() => setQuestion(row)}>پاسخ به سؤال</Button></> :
               row.result && <AssistantResultView companyId={id} result={row.result} operation={row.operation} />}
           </div>
@@ -238,7 +238,7 @@ export function AssistantChat({ navigation, children, header }: {
         </div>)}
         {full && work.turns.map(({ request, reply }, index) => <div key={index} className="space-y-2 text-sm leading-7">
           {request && <p className="ms-7 rounded-control bg-primary-soft px-3 py-2 wrap-anywhere">{request}</p>}
-          <div className="me-4 space-y-2 rounded-control bg-canvas p-3">
+          <div className="me-4 space-y-2 rounded-control border border-border bg-surface p-3">
             <p className="wrap-anywhere">{reply.text}</p>
             {reply.href && <Button variant="soft" onClick={() => work.openPage(reply.href!)}>مشاهده</Button>}
             {reply.options?.map(option => <Button key={option} variant="soft" disabled={disabled} onClick={() => void send(option)}>{option}</Button>)}
@@ -275,7 +275,7 @@ export function AssistantChat({ navigation, children, header }: {
       onClick={() => work.setFocusWork(!workOnly)}>{workOnly ? 'نمایش گفت‌وگو' : 'فقط کار جاری'}</Button>}
     </div>
     </div>
-    {commandsOpen && <CommandList commands={work.commands} onChoose={text => void send(text)} close={() => setCommandsOpen(false)} />}
+    <DialogPresence>{commandsOpen && <CommandList commands={work.commands} onChoose={text => void send(text)} close={() => setCommandsOpen(false)} />}</DialogPresence>
     <DialogPresence>{sourceReview && <InvoiceSourceReview sourceId={sourceReview} onClose={() => setSourceReview(null)} onUpdated={refresh} />}</DialogPresence>
     <DialogPresence>{question && <AssistantAnswer key={`${question.id}:${question.version}`} request={question} onClose={() => setQuestion(null)} onAnswer={answer} />}</DialogPresence>
     <DialogPresence>{batchQuestion && <AssistantAnswer key={`${batchQuestion.request.id}:${batchQuestion.request.version}`} request={batchQuestion.request} onClose={() => setBatchQuestion(null)} onAnswer={answerBatch} />}</DialogPresence>

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { NavigationLink as Link } from '@/components/ui/navigation-motion';
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode, Ref } from 'react';
 
 import { cn } from '@/lib/cn';
@@ -10,15 +10,14 @@ export type ButtonVariant = 'primary' | 'secondary' | 'cancel' | 'soft' | 'destr
 // Render labels directly so hidden labels do not create an extra flex item and gap.
 const base =
   'inline-flex min-h-11 min-w-11 select-none items-center justify-center gap-2 rounded-control px-4 text-sm font-medium ' +
-  'transition-[background-color,border-color,color,scale] motion-control ' +
-  'motion-safe:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100 ' +
+  'motion-press disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100 ' +
   'aria-busy:cursor-progress';
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-surface hover:bg-primary-hover',
-  secondary: 'bg-field text-foreground hover:bg-field-hover active:bg-field-focus',
+  secondary: 'bg-primary-soft text-primary hover:bg-field-hover hover:text-primary-hover active:bg-field-focus',
   cancel: 'border border-primary bg-transparent text-foreground hover:text-primary active:text-primary-hover',
-  soft: 'bg-primary-soft text-primary hover:bg-accent-soft',
+  soft: 'bg-primary-soft text-primary hover:bg-analytical-soft hover:text-primary-hover',
   destructive: 'border border-danger text-danger hover:bg-danger-soft',
   ghost: 'bg-transparent text-primary hover:bg-primary-soft',
 };

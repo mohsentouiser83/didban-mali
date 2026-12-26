@@ -1,13 +1,13 @@
 'use client';
 
-import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
-import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
-import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
-import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { CalendarIcon as CalendarBlankIcon } from '@solar-icons/react/line-duotone/calendar';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { BoxIcon as PackageIcon } from '@solar-icons/react/line-duotone/box';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { TagIcon } from '@solar-icons/react/line-duotone/tag';
+import { TrashBinTrashIcon as TrashIcon } from '@solar-icons/react/linear/trash-bin-trash';
+import { UserCircleIcon } from '@solar-icons/react/bold-duotone/user-circle';
 
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';

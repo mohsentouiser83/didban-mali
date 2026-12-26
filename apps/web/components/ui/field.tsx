@@ -1,4 +1,4 @@
-import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
+import { MagnifierIcon as MagnifyingGlassIcon } from '@solar-icons/react/linear/magnifier';
 import type { InputHTMLAttributes, ReactNode, Ref, TextareaHTMLAttributes } from 'react';
 
 import { cn } from '@/lib/cn';
@@ -11,10 +11,11 @@ import { JalaliDatePicker } from './jalali-date-picker';
 // associated with it for assistive technology.
 
 export const controlClasses =
-  'block min-h-11 w-full rounded-control border border-transparent bg-field px-3 text-sm text-foreground ' +
-  'transition-[background-color,border-color,box-shadow] motion-control ' +
-  'placeholder:text-muted hover:bg-field-hover focus:bg-field-focus focus-visible:border-primary ' +
-  'disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted ' +
+  'block min-h-11 w-full rounded-control border border-input-border bg-white px-3 text-sm text-foreground ' +
+  'motion-safe:transition-[background-color,border-color,box-shadow,color,opacity] motion-control ' +
+  'motion-safe:active:duration-(--duration-press) placeholder:text-muted ' +
+  'enabled:hover:border-primary focus:border-primary aria-expanded:border-primary ' +
+  'disabled:cursor-not-allowed disabled:border-border disabled:bg-canvas disabled:text-muted ' +
   'aria-invalid:bg-danger-soft aria-invalid:border-danger aria-invalid:focus-visible:outline-danger';
 
 export function ControlLabel({
@@ -29,7 +30,7 @@ export function ControlLabel({
   children: ReactNode;
 }) {
   return (
-    <label htmlFor={htmlFor} className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+    <label htmlFor={htmlFor} className="flex items-center gap-1.5 text-sm font-medium text-foreground motion-surface">
       {icon ? (
         <span aria-hidden className="text-primary">
           {icon}
@@ -55,7 +56,7 @@ export function DetailField({ label, icon, children, className }: {
   className?: string;
 }) {
   return (
-    <div className={cn('min-h-16 min-w-0 text-sm', className)}>
+    <div className={cn('min-h-16 min-w-0 text-sm motion-surface', className)}>
       <dt className="flex min-h-6 items-center gap-1.5 text-muted">
         <span aria-hidden className="shrink-0 text-primary">{icon}</span>
         {label}
@@ -68,7 +69,7 @@ export function DetailField({ label, icon, children, className }: {
 export function FieldError({ id, children }: { id: string; children?: ReactNode }) {
   if (!children) return null;
   return (
-    <p id={id} className="text-sm leading-6 text-danger">
+    <p id={id} className="text-sm leading-6 text-danger motion-safe:animate-content-reveal">
       {children}
     </p>
   );
@@ -207,7 +208,7 @@ export function FormMessage({ children, tone = 'danger' }: { children?: ReactNod
     <p
       role="alert"
       className={cn(
-        'rounded-control px-3 py-2 text-sm leading-6',
+        'rounded-control px-3 py-2 text-sm leading-6 motion-safe:animate-content-reveal',
         tone === 'danger' ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning',
       )}
     >

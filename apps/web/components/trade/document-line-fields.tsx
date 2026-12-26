@@ -1,11 +1,11 @@
 'use client';
 
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { LinkSimpleIcon } from '@phosphor-icons/react/dist/csr/LinkSimple';
-import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
-import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
-import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
+import { HashtagIcon as HashIcon } from '@solar-icons/react/linear/hashtag';
+import { LinkMinimalisticIcon as LinkSimpleIcon } from '@solar-icons/react/linear/link-minimalistic';
+import { BoxIcon as PackageIcon } from '@solar-icons/react/line-duotone/box';
+import { AddIcon as PlusIcon } from '@solar-icons/react/linear/add';
+import { TagIcon } from '@solar-icons/react/line-duotone/tag';
+import { TrashBinTrashIcon as TrashIcon } from '@solar-icons/react/linear/trash-bin-trash';
 
 import { useResource } from '@/hooks/use-resource';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -88,7 +88,7 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
               }];
             });
             return (
-              <div key={match.key} className="grid min-w-0 items-start gap-3 rounded-control bg-canvas p-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
+              <div key={match.key} className="grid min-w-0 items-start gap-3 rounded-control border border-border bg-surface p-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
                 <SelectField id={`trade-document-${matchField}.document_line_id`} label={`ردیف سند مرتبط ${matchRow}`} required
                   icon={<LinkSimpleIcon size={16} />} placeholder="انتخاب ردیف سند" options={matchOptions} value={match.document_line_id}
                   disabled={editor.busy} error={editor.fieldErrors[`${matchField}.document_line_id`]}

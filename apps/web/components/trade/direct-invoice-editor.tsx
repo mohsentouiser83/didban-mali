@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { BuildingsIcon, UserIcon, WarehouseIcon } from '@phosphor-icons/react';
+import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
+import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/user-rounded';
+import { BoxMinimalisticIcon as WarehouseIcon } from '@solar-icons/react/line-duotone/box-minimalistic';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { TextField, FormMessage } from '@/components/ui/field';
@@ -119,17 +121,17 @@ function InvoiceForm({ kind, draft, layout }: { kind: InvoiceType; draft: Return
     <InvoiceSummary subtotal={draft.subtotal} currency={currency} date={draft.date} prefix={prefix} quote={quote}
       onDate={draft.changeDate} error={fieldErrors.document_date} disabled={busy}>
       <ReferenceField id={prefix + '-counterparty_id'} icon={<UserIcon size={18} />} label={kind === 'purchase' ? 'تأمین‌کننده' : 'مشتری'} required
-        className="bg-surface" value={draft.party} placeholder="انتخاب" kind="counterparty" records={data.parties}
+        value={draft.party} placeholder="انتخاب" kind="counterparty" records={data.parties}
         onChange={event => draft.changeParty(event.target.value)} error={fieldErrors.counterparty_id} disabled={busy} />
       <SelectField id={prefix + '-branch_id'} icon={<BuildingsIcon size={18} />} label="شعبه" required={options.branchRequired} value={draft.branch}
-        className="bg-surface" options={[...(!options.branchRequired ? [{ value: '', label: 'شعبه مرکزی' }] : []), ...data.branches.map(row => ({ value: row.id, label: row.name }))]}
+        options={[...(!options.branchRequired ? [{ value: '', label: 'شعبه مرکزی' }] : []), ...data.branches.map(row => ({ value: row.id, label: row.name }))]}
         placeholder="انتخاب" onChange={event => draft.changeBranch(event.target.value)} error={fieldErrors.branch_id} disabled={busy} />
-      {quote ? <TextField id={prefix + '-valid_until'} className="bg-surface" label="اعتبار تا" calendar required value={draft.validUntil}
+      {quote ? <TextField id={prefix + '-valid_until'} label="اعتبار تا" calendar required value={draft.validUntil}
         onChange={event => draft.setValidUntil(event.target.value)} error={fieldErrors.valid_until} disabled={busy} />
         : <>
           {draft.needsWarehouse && <div className="min-w-0 @min-[42rem]:col-span-2">
             <SelectField id={prefix + '-warehouse_id'} icon={<WarehouseIcon size={18} />} label="انبار" required value={draft.warehouse} placeholder="انتخاب انبار"
-              className="bg-surface" options={eligible.map(row => ({ value: row.id, label: warehouseLabel(warehouses.data ?? [], row.id) }))}
+              options={eligible.map(row => ({ value: row.id, label: warehouseLabel(warehouses.data ?? [], row.id) }))}
               onChange={event => draft.changeWarehouse(event.target.value)} error={fieldErrors.warehouse_id} disabled={busy}
               hint={!eligible.length ? 'برای این شعبه انبار فعالی در دسترس نیست.' : undefined} />
           </div>}

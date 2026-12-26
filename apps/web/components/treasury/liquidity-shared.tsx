@@ -1,8 +1,8 @@
 import { formatOrderAmount } from '@/lib/trade-orders';
-import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
-import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
-import { LockIcon } from '@phosphor-icons/react/dist/csr/Lock';
-import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
+import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { CashOutIcon as CashRegisterIcon } from '@solar-icons/react/line-duotone/cash-out';
+import { LockIcon } from '@solar-icons/react/line-duotone/lock';
+import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
 import { MetricCard, MetricGrid } from '@/components/ui/metric-card';
 import type { CashPosition } from '@/lib/api/liquidity';
 

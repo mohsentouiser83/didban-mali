@@ -1,14 +1,14 @@
 'use client';
-import { FilesIcon } from '@phosphor-icons/react/dist/csr/Files';
-import { NotePencilIcon } from '@phosphor-icons/react/dist/csr/NotePencil';
-import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
-import { LightningIcon } from '@phosphor-icons/react/dist/csr/Lightning';
-import { CopyIcon } from '@phosphor-icons/react/dist/csr/Copy';
-import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
-import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
-import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
-import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
-import { useRouter } from 'next/navigation';
+import { DocumentsIcon as FilesIcon } from '@solar-icons/react/line-duotone/documents';
+import { ClipboardPenIcon as NotePencilIcon } from '@solar-icons/react/line-duotone/clipboard-pen';
+import { LayersIcon as StackIcon } from '@solar-icons/react/line-duotone/layers';
+import { BoltIcon as LightningIcon } from '@solar-icons/react/line-duotone/bolt';
+import { CopyIcon } from '@solar-icons/react/line-duotone/copy';
+import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
+import { ClipboardTextIcon } from '@solar-icons/react/line-duotone/clipboard-text';
+import { CheckCircleIcon } from '@solar-icons/react/line-duotone/check-circle';
+import { NotebookBookmarkIcon as NotebookIcon } from '@solar-icons/react/bold-duotone/notebook-bookmark';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useRef, useState } from 'react';
 
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';

@@ -1,7 +1,7 @@
 'use client';
 
-import { XIcon } from '@phosphor-icons/react/dist/csr/X';
-import { useEffect, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { CloseIcon as XIcon } from '@solar-icons/react/linear/close';
+import { useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -54,65 +54,66 @@ function DialogPanel({
   returnFocusFallback,
 }: Omit<DialogProps, 'open'>) {
   const isDrawer = placement !== 'center';
-  const presence = useOverlayPresence();
-  const visible = !presence.exiting;
+  const { exiting, onExited } = useOverlayPresence();
+  const visible = !exiting;
   const ref = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const fallback = useRef(returnFocusFallback);
   const pressedBackdrop = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
 
+  useLayoutEffect(() => { fallback.current = returnFocusFallback; }, [returnFocusFallback]);
+
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (visible && !dialog.open) {
-      returnFocus.current = document.activeElement as HTMLElement | null;
-      dialog.showModal();
+    if (visible) {
+      if (!dialog.open) {
+        returnFocus.current = document.activeElement as HTMLElement | null;
+        dialog.showModal();
+      } else if (dialog.contains(document.activeElement) && document.activeElement !== dialog) {
+        return;
+      }
       const body = dialog.querySelector<HTMLElement>('[data-dialog-body]');
       const target =
         dialog.querySelector<HTMLElement>('[data-initial-focus]') ??
         body?.querySelector<HTMLElement>(FOCUSABLE) ??
         dialog.querySelector<HTMLElement>(FOCUSABLE);
       target?.focus();
-    } else if (!visible && dialog.open) {
+    } else if (dialog.open) {
       return afterOverlayMotion(dialog, () => {
         dialog.close();
-        presence.onExited();
+        const target = returnFocus.current;
+        returnFocus.current = null;
+        if (target?.isConnected) target.focus({ preventScroll: true });
+        else fallback.current?.()?.focus({ preventScroll: true });
+        onExited();
       });
     }
-  }, [visible, presence]);
+  }, [visible, onExited]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    const handleClose = () => {
-      if (dialog.open) return;
-      const target = returnFocus.current;
-      returnFocus.current = null;
-      if (target && document.contains(target)) target.focus();
-      else returnFocusFallback?.()?.focus();
-    };
-    dialog.addEventListener('close', handleClose);
     return () => {
-      dialog.removeEventListener('close', handleClose);
-      // A conditionally rendered dialog unmounts while open and never fires
-      // `close`. During a development effect remount the dialog stays in the
-      // DOM, so keep its original opener until it really closes or unmounts.
+      // Route changes can remove the overlay before its exit completes.
+      // Skip development effect remounts and respect focus in a newer dialog.
       const target = returnFocus.current;
       if (target) {
-        window.setTimeout(() => {
-          if (!dialog.isConnected) {
-            if (document.contains(target)) target.focus();
-            else returnFocusFallback?.()?.focus();
-          }
-        }, 0);
+        queueMicrotask(() => {
+          if (dialog.isConnected || document.activeElement !== document.body) return;
+          if (target.isConnected) target.focus({ preventScroll: true });
+          else fallback.current?.()?.focus({ preventScroll: true });
+        });
       }
     };
-  }, [returnFocusFallback]);
+  }, []);
 
   return (
     <dialog
       ref={ref}
+      data-open={visible}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onPointerDown={(event) => {
@@ -142,11 +143,11 @@ function DialogPanel({
       }}
       className={cn(
         'overflow-hidden border border-border bg-surface p-0 text-foreground shadow-overlay',
-        'backdrop:bg-foreground/30',
-        visible ? 'open:backdrop:animate-backdrop-reveal' : 'open:backdrop:animate-backdrop-close',
-        placement === 'center' && (visible ? 'open:animate-dialog-reveal' : 'open:animate-dialog-close'),
-        placement === 'end' && (visible ? 'open:animate-drawer-end' : 'open:animate-drawer-end-close'),
-        placement === 'start' && (visible ? 'open:animate-drawer-start' : 'open:animate-drawer-start-close'),
+        'motion-dialog',
+        isDrawer && 'motion-safe:data-[open=true]:duration-(--duration-drawer) motion-safe:data-[open=true]:translate-x-0',
+        placement === 'center' && 'motion-safe:scale-(--scale-overlay) motion-safe:data-[open=true]:scale-100 motion-safe:starting:open:scale-(--scale-overlay)',
+        placement === 'end' && 'motion-safe:-translate-x-(--distance-drawer) motion-safe:starting:open:-translate-x-(--distance-drawer)',
+        placement === 'start' && 'motion-safe:translate-x-(--distance-drawer) motion-safe:starting:open:translate-x-(--distance-drawer)',
         isDrawer
           ? 'my-0 h-dvh max-h-dvh w-full max-w-none'
           : 'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] rounded-summary',
