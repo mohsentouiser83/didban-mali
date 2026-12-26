@@ -26,7 +26,7 @@ export function normalizeAmount(value: string) {
 
 const decimal = /^([+-]?)(\d{1,40})(?:\.(\d{1,12}))?$/;
 
-function scaled(value: string, shift: number) {
+export function scaledAmount(value: string, shift = 0) {
   const match = decimal.exec(value);
   if (!match) return null;
   const fraction = match[3] ?? '';
@@ -47,7 +47,7 @@ function decimalText(integer: bigint, places: number) {
 export function journalAmountIsValid(value: string, unit: JournalLineInput['unit']) {
   const normalized = normalizeAmount(value);
   const pattern = unit === 'toman' ? /^\d{1,24}(?:\.\d)?$/ : /^\d{1,24}$/;
-  return pattern.test(normalized) && (scaled(normalized, 0)?.integer ?? 0n) > 0n;
+  return pattern.test(normalized) && (scaledAmount(normalized)?.integer ?? 0n) > 0n;
 }
 
 export function journalTotals(lines: JournalLineInput[]) {
@@ -55,7 +55,7 @@ export function journalTotals(lines: JournalLineInput[]) {
   let debit = 0n;
   let credit = 0n;
   for (const line of lines) {
-    const amount = scaled(normalizeAmount(line.amount), line.unit === 'toman' ? 1 : 0);
+    const amount = scaledAmount(normalizeAmount(line.amount), line.unit === 'toman' ? 1 : 0);
     if (!amount || amount.integer <= 0n) continue;
     const rial = amount.integer * 10n ** BigInt(places - amount.places);
     if (line.side === 'debit') debit += rial;
@@ -68,7 +68,7 @@ export function sumRialAmounts(values: string[]) {
   const places = 12;
   let total = 0n;
   for (const value of values) {
-    const amount = scaled(value, 0);
+    const amount = scaledAmount(value);
     if (!amount) return null;
     total += amount.integer * 10n ** BigInt(places - amount.places);
   }
@@ -76,9 +76,12 @@ export function sumRialAmounts(values: string[]) {
 }
 
 export function formatJournalAmount(rial: string, unit: DisplayUnit) {
-  const amount = scaled(rial, unit === 'IRT' ? -1 : 0);
-  if (!amount) return '—';
-  const [whole, fraction] = decimalText(amount.integer, amount.places).split('.');
+  const amount = scaledAmount(rial, unit === 'IRT' ? -1 : 0);
+  return amount ? formatScaledAmount(amount.integer, amount.places) : '—';
+}
+
+export function formatScaledAmount(integer: bigint, places: number) {
+  const [whole, fraction] = decimalText(integer, places).split('.');
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '٬');
   return toPersianDigits(grouped + (fraction ? `٫${fraction}` : ''));
 }

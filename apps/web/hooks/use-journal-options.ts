@@ -10,11 +10,10 @@ import { useCompany } from '../components/workspace/company-access-provider';
 
 const lineKinds: MasterKind[] = ['counterparty', 'bank_account', 'cash_box', 'employee', 'project', 'cost_center', 'sales_channel'];
 
-export function useJournalOptions(includeSalesChannel: boolean) {
+export function useJournalOptions() {
   const { company, access, can } = useCompany();
   const id = company.company_id;
-  const allowedKinds = lineKinds.filter((kind) =>
-    (kind !== 'sales_channel' || includeSalesChannel) && can(masterDataKind[kind].module, 'view'));
+  const allowedKinds = lineKinds.filter(kind => can(masterDataKind[kind].module, 'view'));
   const permissions = [can('chart_of_accounts', 'view'), can('branches', 'view'), can('company_settings', 'view')];
   const [accountsAllowed, branchesAllowed, settingsAllowed] = permissions;
 

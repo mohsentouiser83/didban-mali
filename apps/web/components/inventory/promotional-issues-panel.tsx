@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { DetailFields } from '@/components/ui/detail';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
@@ -33,7 +34,7 @@ export function PromotionalIssuesPanel() {
   const update=(record:PromotionalIssue)=>{setAdding(false);setSelected(record);records.reload();};
   return <Panel className="space-y-3">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>خروج کالای تبلیغاتی مستقل</PanelTitle>{can('inventory','create')&&can('journals','create')&&can('warehouses','view')&&can('items','view')&&can('chart_of_accounts','view')?<Button onClick={()=>setAdding(true)}>ثبت خروج تبلیغاتی</Button>:null}</div>
-    {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ سند حسابداری برای بررسی خروج تبلیغاتی لازم است.</p>:records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="سوابق خروج تبلیغاتی" emptyContent={<EmptyState title="خروج تبلیغاتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>ارزش</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{records.data?.length ? records.data.slice(0,25).map((row)=><TR key={row.journal.id}><TD>{row.reference}</TD><TD>{formatDate(row.document_date)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'neutral'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(row) }]}/></TD></TR>) : null}</tbody></Table>}
+    {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ سند حسابداری برای بررسی خروج تبلیغاتی لازم است.</p>:records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="سوابق خروج تبلیغاتی" emptyContent={<EmptyState title="خروج تبلیغاتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>ارزش</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{records.data?.length ? records.data.slice(0,25).map((row)=><TR key={row.journal.id} detail={() => setSelected(row)}><TD>{row.reference}</TD><TD>{formatDate(row.document_date)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'neutral'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(row) }]}/></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={records.data?.length??0} onPage={setPage}/>
     <DialogPresence>{adding?<IssueEditor onClose={()=>setAdding(false)} onSaved={update}/>:null}</DialogPresence>
     <DialogPresence>{selected?<IssueReview key={selected.journal.id} record={selected} onClose={()=>setSelected(null)} onUpdated={update}/>:null}</DialogPresence>
@@ -74,7 +75,11 @@ function IssueReview({record,onClose,onUpdated}:{record:PromotionalIssue;onClose
   const {company:{company_id:id},can}=useCompany();
   const {busy,formError,submit}=useFormSubmit('promotion-post');
   return <Dialog open placement="end" title={record.reference} onClose={()=>{if(!busy)onClose();}}><div className="space-y-4">
-    <p>{formatOrderQuantity(record.quantity)} · {formatOrderAmount(record.value_irr)} · {formatDate(record.document_date)}</p>
+    <DetailFields fields={[
+      ['تاریخ سند', formatDate(record.document_date), 'date'],
+      ['مقدار', formatOrderQuantity(record.quantity), 'group'],
+      ['ارزش', formatOrderAmount(record.value_irr), 'amount'],
+    ]} />
     <JournalPostingReview journal={record.journal}/>
     {record.journal.status==='draft'&&can('inventory','approve')&&can('journals','approve')&&can('journals','post')?<Button busy={busy} onClick={async()=>{const posted=await submit(()=>inventoryOperationsApi.postPromotionalIssue(id,record));if(posted)onUpdated(posted);}}>تأیید نسخه و ثبت قطعی خروج</Button>:null}
     <FormMessage>{formError}</FormMessage>

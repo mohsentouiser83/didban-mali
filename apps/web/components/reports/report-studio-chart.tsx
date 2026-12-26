@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ChartSurface } from '@/components/ui/chart-surface';
 import { FormMessage } from '@/components/ui/field';
 import { MetricValue } from '@/components/ui/metric-card';
+import { MetricNumber } from '@/components/ui/metric-number';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useResource } from '@/hooks/use-resource';
 import { errorMessage } from '@/lib/api/messages';
@@ -76,7 +77,7 @@ export function StudioChart({ companyId, definition, report, index, capture, onE
           return <div key={key} className="mt-1">
             <p className="text-xs text-muted">{label}</p>
             <MetricValue value={amount} className="text-2xl font-semibold tabular-nums wrap-anywhere">
-              {amount} <span className="text-xs font-normal">{unitLabel[dataset.basis.display_unit]}</span>
+              <MetricNumber value={amount} /> <span className="text-xs font-normal">{unitLabel[dataset.basis.display_unit]}</span>
             </MetricValue>
           </div>;
         })}

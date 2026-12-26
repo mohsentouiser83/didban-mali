@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
+import { DetailFields } from '@/components/ui/detail';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
@@ -15,7 +16,7 @@ import { TableDataButton, TableDataLink } from '@/components/ui/table-data-link'
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
 import { useTreasuryActivity } from '@/hooks/use-treasury-activity';
-import { errorMessage } from '@/lib/api/messages';
+import { errorField, errorMessage } from '@/lib/api/messages';
 import type { InstrumentActivity } from '@/lib/api/treasury-documents';
 import { formatDate } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
@@ -37,7 +38,9 @@ function TreasuryActivity() {
       {!allowed ? <ErrorState message="مجوز مشاهده حساب لازم است." /> :
         loading ? <SkeletonRows /> : <>
         {failures.map(report => <div key={report.label} role="alert" className="flex flex-wrap items-center gap-3 text-sm text-danger">
-          <span>خطا در دریافت گردش {report.label}؛ {errorMessage(report.error)}</span>
+          <span>گردش {report.label} در دسترس نیست. {errorField(report.error) === 'account_mapping'
+            ? 'حساب دفتر برای این نوع حساب تعریف نشده است.'
+            : errorMessage(report.error)}</span>
           <Button variant="secondary" onClick={report.reload}>تلاش مجدد</Button>
         </div>)}
         <CoverageNotice accounts={accounts} />
@@ -74,6 +77,12 @@ function TreasuryActivity() {
           description={selected && `از ${formatDate(selected.basis.start_date)} تا ${formatDate(selected.basis.end_date)}`}>
           {selected && <div className="space-y-4">
             <CoverageNotice accounts={[selected]} />
+            <DetailFields className="sm:grid-cols-2" fields={[
+              ['گردش بدهکار', money(selected.ledger_position?.debit_irr), 'amount'],
+              ['گردش بستانکار', money(selected.ledger_position?.credit_irr), 'amount'],
+              ['ماندهٔ بدهکار', money(selected.ledger_position?.closing_debit_irr), 'balance'],
+              ['ماندهٔ بستانکار', money(selected.ledger_position?.closing_credit_irr), 'balance'],
+            ]} />
             {Boolean(branches.error) && <ErrorState message={errorMessage(branches.error)}
               action={<Button onClick={branches.reload}>تلاش مجدد</Button>} />}
             <Table stickyFirstColumn caption="ریز گردش حساب" className="[&_table]:min-w-[700px]"

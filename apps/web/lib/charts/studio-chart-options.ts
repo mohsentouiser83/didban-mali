@@ -1,6 +1,6 @@
 import { bars, bump, pareto, pointPlot, trends } from './studio-cartesian';
 import { boxPlot, comparison, heatmap, histogram, mapChart, proportions, radar, timeline, waterfall } from './studio-special';
-import { chartBase, chartContext, type ChartModel, type ChartTheme } from './studio-chart-model';
+import { chartBase, chartContext, pointDescription, type ChartModel, type ChartTheme } from './studio-chart-model';
 import type { StudioDataset, StudioWidget } from '@/lib/api/report-studio';
 
 export function buildStudioChart(dataset: StudioDataset, widget: StudioWidget, theme: ChartTheme): ChartModel {
@@ -23,5 +23,8 @@ export function buildStudioChart(dataset: StudioDataset, widget: StudioWidget, t
     case 'radar': model = radar(ctx); break;
     default: return { limitation: 'این نوع نمایش به نمودار نیاز ندارد.' };
   }
-  return model.option ? { ...model, option: { ...chartBase(ctx), ...model.option } } : model;
+  return model.option ? {
+    ...model, option: { ...chartBase(ctx), ...model.option },
+    describe: item => pointDescription(ctx, item),
+  } : model;
 }

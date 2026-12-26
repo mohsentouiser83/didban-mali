@@ -4,11 +4,18 @@ import type { StudioChartPoint, StudioDataset, StudioWidget } from '@/lib/api/re
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, unitLabel } from '@/lib/journal-format';
 import { provinceLabel } from '@/lib/report-widget-catalog';
+import { chartGrid, chartLegend, chartText, compactValue, palette } from './chart-style';
 
-export type ChartTheme = { primary: string; analytical: string; accent: string; foreground: string; muted: string; border: string; surface: string; canvas: string; danger: string; warning: string; success: string; font: string };
+export type ChartTheme = { primary: string; soft: string; analytical: string; accent: string; foreground: string; muted: string; border: string; surface: string; canvas: string; danger: string; warning: string; success: string; font: string };
 export type ChartDatum = { name?: string; value: number | string | null | (number | string | null)[]; pointIndex?: number; itemStyle?: { color?: string }; group?: string; pivot?: string };
-export type ChartPoint = { datum: ChartDatum; label: string };
-export type ChartModel = { option?: EChartsOption; limitation?: string; track?: { name: string; points: ChartPoint[] } };
+export type ChartPoint = { datum: ChartDatum; label: string; detail: { caption: string; amount: string; unit?: string } };
+export type ChartSeries = { name: string; color: string; points: ChartPoint[] };
+export type ChartModel = {
+  option?: EChartsOption;
+  limitation?: string;
+  describe?: (item: ChartDatum) => string;
+  track?: { series: ChartSeries[]; guideIndex: number; bars?: boolean; horizontal?: boolean; legend?: boolean };
+};
 export type ChartContext = {
   dataset: StudioDataset; widget: StudioWidget; theme: ChartTheme;
   values: (point: StudioChartPoint, measure?: number) => number | null;
@@ -35,45 +42,71 @@ export function chartContext(dataset: StudioDataset, widget: StudioWidget, theme
       return series ? `${label} · ${series}` : label;
     },
     unit: unitLabel[unit],
-    format: (value) => new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2, notation: 'compact' }).format(Number(value)),
+    format: compactValue,
     measures: dataset.measures.map((measure) => measure.label),
   };
 }
 
+export function pointDescription(ctx: ChartContext, item: ChartDatum) {
+  const { dataset, unit } = ctx;
+  const point = item.pointIndex === undefined ? undefined : dataset.points[item.pointIndex];
+  if (!point) return '';
+  return [ctx.pointName(point), ...dataset.measures.map(({ key, label }) => {
+    const name = ctx.widget.source === 'checks' && !ctx.widget.formula && key === 'closing_irr' ? 'مبلغ چک' : label;
+    const value = point.values_irr[key];
+    return `${name}  ${value == null ? 'ناموجود' : `${formatJournalAmount(value, dataset.basis.display_unit)} ${unit}`}`;
+  })].join('\n');
+}
+
 export function chartBase(ctx: ChartContext): EChartsOption {
   const { theme, dataset, unit } = ctx;
+  const tooltipText = {
+    ...chartText(theme), align: 'right' as const, lineHeight: 22,
+    rich: { amount: { color: theme.primary, fontWeight: 600, fontSize: 14, fontFamily: theme.font } },
+  };
   return {
-    color: [theme.primary, theme.analytical, theme.accent, theme.warning, theme.danger, theme.success],
-    textStyle: { fontFamily: theme.font, color: theme.foreground, fontSize: 12 },
-    aria: { enabled: true, label: { description: `${dataset.title}، ${unit}، ${toPersianDigits(String(dataset.points.length))} ردیف داده` }, decal: { show: true } },
-    tooltip: { trigger: 'item', renderMode: 'richText', confine: true, shadowBlur: 0, backgroundColor: theme.surface, borderColor: theme.border, textStyle: { color: theme.foreground, fontFamily: theme.font },
+    color: palette(theme),
+    textStyle: chartText(theme),
+    aria: {
+      enabled: true,
+      label: { description: `${dataset.title}، ${unit}، ${toPersianDigits(String(dataset.points.length))} ردیف داده` },
+      decal: {
+        show: dataset.measures.length > 1 || !!ctx.widget.pivot_by || dataset.chart === 'donut',
+        decals: [{ color: 'rgba(255,255,255,0.12)', dashArrayX: [1, 0], dashArrayY: [2, 6], rotation: Math.PI / 4 },
+          { color: 'rgba(255,255,255,0.12)', symbol: 'circle', dashArrayX: [3, 5], dashArrayY: [3, 5] }],
+      },
+    },
+    tooltip: { trigger: 'item', renderMode: 'richText', confine: true, shadowBlur: 0, backgroundColor: theme.soft,
+      padding: [8, 12], borderRadius: 8, borderWidth: 0, borderColor: theme.soft, shadowColor: 'transparent', textStyle: tooltipText,
       formatter: (raw) => {
         const params = Array.isArray(raw) ? raw : [raw];
         return params.map((item) => {
           const detail = item.data as ChartDatum | undefined;
-          const point = detail?.pointIndex === undefined ? undefined : dataset.points[detail.pointIndex];
-          if (!point) return `${item.name || item.seriesName || ''} ${Array.isArray(item.value) ? item.value.map((value) => typeof value === 'number' ? ctx.format(value) : value ?? '—').join(' · ') : typeof item.value === 'number' ? ctx.format(item.value) : item.value ?? ''}`;
-          return [ctx.pointName(point), ...dataset.measures.map(({ key, label }) => {
-            const name = ctx.widget.source === 'checks' && !ctx.widget.formula && key === 'closing_irr' ? 'مبلغ چک' : label;
-            const value = point.values_irr[key];
-            return `${name}: ${value == null ? 'ناموجود' : `${formatJournalAmount(value, dataset.basis.display_unit)} ${unit}`}`;
-          })].join('\n');
+          const description = detail && pointDescription(ctx, detail);
+          if (description) return description.replace(/  ([^\n]+)/g, '  {amount|$1}');
+          const values = Array.isArray(item.value) ? item.value : [item.value];
+          return `${item.name || item.seriesName || ''}  {amount|${values.map(value => typeof value === 'number' ? ctx.format(value) : value ?? '—').join(' · ')}}`;
         }).join('\n');
       } },
-    grid: { left: 12, right: 12, top: 44, bottom: 30, containLabel: true },
-    legend: { type: 'scroll', top: 4, textStyle: { color: theme.muted }, pageTextStyle: { color: theme.muted } },
+    grid: chartGrid(),
+    legend: chartLegend(theme, true),
   };
 }
 
-export function categoryAxis(ctx: ChartContext, labels: string[]) {
-  return { type: 'category' as const, data: labels, axisTick: { show: false }, axisLine: { lineStyle: { color: ctx.theme.border } }, axisLabel: { color: ctx.theme.muted, width: 90, overflow: 'truncate' as const, hideOverlap: true } };
+export function categoryAxis(ctx: Pick<ChartContext, 'theme'>, labels: string[]) {
+  return { type: 'category' as const, data: labels, axisTick: { show: false }, axisLine: { show: false }, axisLabel: { color: ctx.theme.muted, margin: 12, width: 90, overflow: 'truncate' as const, hideOverlap: true } };
 }
-export function valueAxis(ctx: ChartContext, name?: string) {
-  return { type: 'value' as const, name, nameTextStyle: { color: ctx.theme.muted }, axisLabel: { color: ctx.theme.muted, formatter: ctx.format }, splitLine: { lineStyle: { color: ctx.theme.border } } };
+export function valueAxis(ctx: Pick<ChartContext, 'theme' | 'format'>, name?: string) {
+  return {
+    type: 'value' as const, name, nameTextStyle: { color: ctx.theme.muted }, splitNumber: 3,
+    axisLabel: { color: ctx.theme.muted, formatter: ctx.format, hideOverlap: true, margin: 10 },
+    splitLine: { lineStyle: { color: ctx.theme.border, type: 'dashed' as const } },
+  };
 }
 export function cartesian(ctx: ChartContext, labels: string[], series: SeriesOption[], horizontal = false): EChartsOption {
   const category = categoryAxis(ctx, labels);
-  return { grid: { left: 12, right: 12, top: 44, bottom: 24, containLabel: true }, xAxis: horizontal ? valueAxis(ctx, ctx.unit) : category, yAxis: horizontal ? { ...category, inverse: true } : valueAxis(ctx, ctx.unit), series };
+  return { grid: chartGrid(), xAxis: horizontal ? valueAxis(ctx, ctx.unit) : category,
+    yAxis: horizontal ? { ...category, inverse: true, position: 'right' } : { ...valueAxis(ctx, ctx.unit), position: 'right' }, series };
 }
 
 export function rowData(ctx: ChartContext, measure = 0): ChartDatum[] {
@@ -89,10 +122,10 @@ export function dateSeries(ctx: ChartContext) {
   const duplicate = rows.length !== new Set(rows.map(({ point, date }) => JSON.stringify([dimension(point), date]))).size;
   if (duplicate) {
     const ordered = [...rows].sort((a, b) => a.date.localeCompare(b.date));
-    return { labels: ordered.map(({ date }) => formatDate(date)), groups: [{ name: null, indices: ordered.map(({ index }) => index) }], duplicate };
+    return { dates: ordered.map(({ date }) => date), groups: [{ name: null, indices: ordered.map(({ index }) => index) }], duplicate };
   }
   const indexed = new Map(rows.map(({ point, index, date }) => [JSON.stringify([dimension(point), date]), index]));
-  return { labels: dates.map(formatDate), groups: groups.map((name) => ({ name, indices: dates.map((date) => indexed.get(JSON.stringify([name, date])) ?? null) })), duplicate };
+  return { dates, groups: groups.map((name) => ({ name, indices: dates.map((date) => indexed.get(JSON.stringify([name, date])) ?? null) })), duplicate };
 }
 
 export function groupSeries(ctx: ChartContext) {

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { DocumentEntryLayout } from '@/components/ui/document-entry';
+import { TreasurySummary } from './treasury-summary';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -59,7 +61,9 @@ export function CashOperationCreateDialog({ onClose, onCreated }: {
 
   return <Dialog open placement="end" title={`ثبت ${operationLabels.cash_count}`} onClose={() => { if (!busy) onClose(); }}
     footer={<><Button variant="cancel" disabled={busy} onClick={onClose}>انصراف</Button><Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button></>}>
-    <div className="grid gap-4">
+    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ شمارش"
+      summary={<TreasurySummary label="مبلغ شمارش‌شده" amount={/^\d{1,24}$/.test(amount) ? amount : null} />}>
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       <TextField id="cash-op-document_date" label="تاریخ (شمسی)" calendar ltr required value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
       {can('branches','view') && <SelectField id="cash-op-branch_id" label="شعبه" required={branchRequired} value={branch}
         options={[{ value: '', label: branchRequired ? 'انتخاب شعبه' : 'شعبه مرکزی' }, ...(branches.data ?? []).filter((row) => row.is_active && (!branchRequired || access.branch_ids.includes(row.id))).map((row) => ({ value: row.id, label: row.name }))]}
@@ -70,9 +74,10 @@ export function CashOperationCreateDialog({ onClose, onCreated }: {
       <AmountField id="cash-op-amount_irr" label="مبلغ شمارش‌شده (ریال)" required value={amount}
         onValueChange={setAmount} error={fieldErrors.amount_irr} />
       <TextField id="cash-op-reference" label="مرجع" required maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} error={fieldErrors.reference} />
-      <TextAreaField id="cash-op-evidence" label="مدرک عملیات" required maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} error={fieldErrors.evidence} />
+      <div className="col-span-full"><TextAreaField id="cash-op-evidence" label="مدرک عملیات" required maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} error={fieldErrors.evidence} /></div>
       {Boolean(loadError) && <FormMessage>{errorMessage(loadError)}</FormMessage>}
       <FormMessage>{formError}</FormMessage>
     </div>
+    </DocumentEntryLayout>
   </Dialog>;
 }

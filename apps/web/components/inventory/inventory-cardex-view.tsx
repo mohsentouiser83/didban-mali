@@ -1,6 +1,7 @@
 'use client';
 
 import { ArchiveDownIcon as BoxArrowDownIcon } from '@solar-icons/react/line-duotone/archive-down';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -13,14 +14,16 @@ import { useInventoryCardex } from '@/hooks/use-inventory-scope';
 import { useResource } from '@/hooks/use-resource';
 import { warehouseLabel } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
-import { stageTwoApi } from '@/lib/api/stage-two';
+import { stageTwoApi, type Cardex } from '@/lib/api/stage-two';
 import { formatDate } from '@/lib/format';
 import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
+import { StockEntryDetail } from './stock-entry-detail';
 
 const directions: Record<string, string> = { adjustment: 'تعدیل ارزش', in: 'ورود', out: 'خروج' };
 
 export function InventoryCardexView() {
   const { can } = useCompany();
+  const [selected, setSelected] = useState<Cardex>();
   const { id, query, items, warehouses, description, valid, scoped } = useInventoryCardex();
   const records = useResource(valid ? `inventory-cardex:${id}:${query}` : null, signal => stageTwoApi.cardex(id, query, signal));
   const loading = warehouses.loading || items.loading || records.loading;
@@ -39,20 +42,26 @@ export function InventoryCardexView() {
         <THead><tr>
           <TH>کالا</TH><TH>تاریخ</TH>{!scoped && <TH>انبار</TH>}<TH>جهت</TH>
           <TH>مقدار</TH><TH>ارزش (ریال)</TH><TH>مانده مقدار</TH><TH>مانده ارزش (ریال)</TH>
-          {can('journals','view') && <TH className="w-px"><span className="sr-only">سند</span></TH>}
+          <TH className="w-px"><span className="sr-only">عملیات</span></TH>
         </tr></THead>
-        <tbody>{valid && !loading && !error && records.data?.map(row => <TR key={row.entry_id}>
+        <tbody>{valid && !loading && !error && records.data?.map(row => <TR key={row.entry_id} detail={() => setSelected(row)}>
           <TD>{name(row.item_id)}</TD><TD>{formatDate(row.document_date)}</TD>
           {!scoped && <TD>{warehouseLabel(warehouses.data ?? [], row.warehouse_id)}</TD>}
           <TD>{directions[row.direction] ?? row.direction}</TD>
           <TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD>
           <TD>{formatOrderQuantity(row.quantity_balance)}</TD><TD>{formatOrderAmount(row.value_balance_irr)}</TD>
-          {can('journals','view') && <TD className="w-px whitespace-nowrap text-end">
+          <TD className="w-px whitespace-nowrap text-end">
             <RowActions label={`عملیات ${name(row.item_id)} ${formatDate(row.document_date)}`}
-              actions={row.journal_id ? [{ id: 'journal', label: 'سند حسابداری', href: `/companies/${id}/journals/${row.journal_id}` }] : []}/>
-          </TD>}
+              actions={[
+                { id: 'details', label: 'جزئیات گردش', onSelect: () => setSelected(row) },
+                ...(row.journal_id && can('journals','view') ? [{ id: 'journal', label: 'سند حسابداری', href: `/companies/${id}/journals/${row.journal_id}` }] : []),
+              ]}/>
+          </TD>
         </TR>)}</tbody>
       </Table>
     </Panel>
+    {selected && <StockEntryDetail row={selected} title={directions[selected.direction] ?? 'گردش کالا'}
+      item={name(selected.item_id)} unit={items.data?.find(item => item.id === selected.item_id)?.unit}
+      warehouse={warehouseLabel(warehouses.data ?? [], selected.warehouse_id)} onClose={() => setSelected(undefined)} />}
   </>;
 }

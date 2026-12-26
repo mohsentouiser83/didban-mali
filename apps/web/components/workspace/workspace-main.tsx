@@ -33,7 +33,7 @@ export function WorkspaceMain({ children }: { children: ReactNode }) {
   }, [pathname, previousPath, previousRegister]);
 
   return (
-    <main ref={mainRef} className="flex min-w-0 flex-col gap-4 px-4 py-4 motion-safe:animate-page-reveal sm:px-6 sm:py-5 2xl:px-8">
+    <main ref={mainRef} className="motion-workspace motion-safe:animate-page-reveal flex min-h-[calc(100dvh-6.5rem)] min-w-0 flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5 md:min-h-[calc(100dvh-4rem)] 2xl:px-8">
       <PreviousRegister.Provider value={previousRegister}>{children}</PreviousRegister.Provider>
     </main>
   );

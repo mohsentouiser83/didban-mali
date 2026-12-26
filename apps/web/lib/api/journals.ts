@@ -10,6 +10,8 @@ export type JournalLineInput = {
   side: JournalSide;
   amount: string;
   unit: 'rial' | 'toman';
+  currency_code?: string | null;
+  amount_currency?: string | null;
   detail1_id?: string | null;
   detail2_id?: string | null;
   project_id?: string | null;
@@ -78,6 +80,12 @@ export type Journal = {
   description: string;
   adjustment?: PeriodAdjustment | null;
   display_unit: DisplayUnit;
+  currency_code?: string | null;
+  rate_effective_date?: string | null;
+  rate_version?: number | null;
+  rate_irr?: string | null;
+  rate_source?: string | null;
+  rate_confirmed_at?: string | null;
   settings_version: number;
   policy_version: string;
   source_id: string | null;
@@ -106,7 +114,15 @@ export type Journal = {
   posted_at: string | null;
 };
 
-export type JournalInput = JournalReplacementInput & { document_date: string; branch_id: string | null };
+export type JournalInput = JournalReplacementInput & {
+  document_date: string;
+  branch_id: string | null;
+  currency_code?: string;
+  rate_effective_date?: string;
+  rate_version?: number;
+  rate_irr?: string;
+  rate_source?: string;
+};
 export type PriorYearTreatment = 'prior_period_adjustments' | 'current_profit_loss';
 type CorrectionInput = {
   document_date: string;

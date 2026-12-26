@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { DetailFields } from '@/components/ui/detail';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
@@ -36,7 +37,7 @@ export function BranchTransfersPanel({intendedStage}:{intendedStage:BranchTransf
   const related=useResource(selected?.stage==='dispatch'?`branch-transfer-stages:${id}:${selected.transfer_id}`:null,(signal)=>inventoryOperationsApi.branchTransferStages(id,selected!.transfer_id,signal));
   const update=(record:BranchTransferStage)=>{setAdding(false);setSelected(record);records.reload();related.reload();};
   return <Panel className="space-y-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>انتقال موجودی بین شعب</PanelTitle>{intendedStage==='dispatch'&&can('inventory','create')&&can('journals','create')&&can('warehouses','view')&&can('items','view')&&can('chart_of_accounts','view')?<Button onClick={()=>setAdding(true)}>ثبت ارسال</Button>:null}</div>
-    {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ سند حسابداری برای بررسی انتقال بین شعب لازم است.</p>:records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="سوابق ارسال و دریافت بین شعب" emptyContent={<EmptyState title="انتقالی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>مرحله</TH><TH>مبدأ</TH><TH>مقصد</TH><TH>مقدار</TH><TH>ارزش</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{records.data?.length ? records.data.slice(0,25).map((row)=><TR key={row.journal.id}><TD>{row.reference}</TD><TD>{stageLabel[row.stage]}</TD><TD>{warehouseLabel(warehouses.data??[],row.source_warehouse_id)}</TD><TD>{warehouseLabel(warehouses.data??[],row.destination_warehouse_id)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'neutral'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(row) }]}/></TD></TR>) : null}</tbody></Table>}
+    {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ سند حسابداری برای بررسی انتقال بین شعب لازم است.</p>:records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="سوابق ارسال و دریافت بین شعب" emptyContent={<EmptyState title="انتقالی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>مرحله</TH><TH>مبدأ</TH><TH>مقصد</TH><TH>مقدار</TH><TH>ارزش</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{records.data?.length ? records.data.slice(0,25).map((row)=><TR key={row.journal.id} detail={() => setSelected(row)}><TD>{row.reference}</TD><TD>{stageLabel[row.stage]}</TD><TD>{warehouseLabel(warehouses.data??[],row.source_warehouse_id)}</TD><TD>{warehouseLabel(warehouses.data??[],row.destination_warehouse_id)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'neutral'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(row) }]}/></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={records.data?.length??0} onPage={setPage}/>
     <DialogPresence>{adding?<DispatchEditor warehouses={warehouses.data??[]} items={items.data??[]} onClose={()=>setAdding(false)} onSaved={update}/>:null}</DialogPresence>
     <DialogPresence>{selected?<StageReview intendedStage={intendedStage} key={selected.journal.id} record={selected} related={related.data??[]} relatedLoading={related.loading} relatedError={related.error} onClose={()=>setSelected(null)} onUpdated={update}/>:null}</DialogPresence>
@@ -84,7 +85,11 @@ function StageReview({intendedStage,record,related,relatedLoading,relatedError,o
   async function receive(){const iso=journalDateToIso(date),qty=parseOrderDecimal(quantity);if(!iso)return reject({document_date:'تاریخ دریافت را بررسی کنید.'});if(!qty||qty==='0')return reject({quantity:'مقدار دریافت را وارد کنید.'});const result=await submit(()=>inventoryOperationsApi.prepareBranchReceipt(id,record.journal.id,iso,qty));if(result)onUpdated(result);}
   async function loss(){const iso=journalDateToIso(date);if(!iso||!reason.trim()||!expense)return reject({reason:'تاریخ، دلیل و حساب هزینه را وارد کنید.'});const result=await submit(()=>inventoryOperationsApi.prepareBranchLoss(id,record.journal.id,{document_date:iso,reason:reason.trim(),expense_account_id:expense}));if(result)onUpdated(result);}
   return <Dialog open title={`${stageLabel[record.stage]} · ${record.reference}`} placement="end" onClose={()=>{if(!busy)onClose();}}><div className="space-y-4">
-    <p>{formatOrderQuantity(record.quantity)} · {formatOrderAmount(record.value_irr)} · {formatDate(record.journal.document_date)}</p>
+    <DetailFields fields={[
+      ['تاریخ سند', formatDate(record.journal.document_date), 'date'],
+      ['مقدار', formatOrderQuantity(record.quantity), 'group'],
+      ['ارزش', formatOrderAmount(record.value_irr), 'amount'],
+    ]} />
     {record.reason?<p>{record.reason}</p>:null}
     <JournalPostingReview journal={record.journal}/>
     {record.journal.status==='draft'&&can('inventory','approve')&&can('journals','approve')&&can('journals','post')?<Button busy={busy} onClick={async()=>{const posted=await submit(()=>inventoryOperationsApi.postBranchTransfer(id,record));if(posted)onUpdated(posted);}}>تأیید نسخه و ثبت قطعی {stageLabel[record.stage]}</Button>:null}

@@ -10,6 +10,8 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
+import { DocumentEntryFields, DocumentEntryLines } from '@/components/ui/document-entry';
+import { DetailFields } from '@/components/ui/detail';
 import { PageHeader } from '@/components/ui/page-header';
 import { ArchiveDownIcon as ArchiveBoxIcon } from '@solar-icons/react/bold-duotone/archive-down';
 import { SelectField } from '@/components/ui/selection';
@@ -28,7 +30,7 @@ import { inventoryOperationsApi } from '@/lib/api/inventory-operations';
 import { inventoryReviewApi, type Count, type CountLineInput, type ShortagePosting } from '@/lib/api/inventory-review';
 import { masterApi, warehouseLabel, type MasterRecord } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
-import { formatDate } from '@/lib/format';
+import { formatDate, toPersianDigits } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal } from '@/lib/trade-orders';
 import { InventoryPagination } from './inventory-pagination';
@@ -52,7 +54,7 @@ export function InventoryRecordsView(){
           { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },
           { label: 'تأیید شمارش', kind: 'count', icon: SealCheckIcon, group: 'confirmed' },
           { label: 'انبارهای متمایز', kind: 'distinct', icon: WarehouseIcon, by: 'warehouse' },
-        ] }} emptyContent={<EmptyState title="شمارشی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{counts.data?.length ? counts.data.slice(0,25).map((count)=><TR key={count.id} statistics={{ groups: [count.status], ids: { warehouse: count.warehouse_id } }}><TD>{count.reference}{count.number && <> · <bdi dir="ltr">{count.number}</bdi></>}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${count.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(count) }]}/></TD></TR>) : null}</tbody></Table>}
+        ] }} emptyContent={<EmptyState title="شمارشی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{counts.data?.length ? counts.data.slice(0,25).map((count)=><TR key={count.id} detail={() => setSelected(count)} statistics={{ groups: [count.status], ids: { warehouse: count.warehouse_id } }}><TD>{count.reference}{count.number && <> · <bdi dir="ltr">{count.number}</bdi></>}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${count.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(count) }]}/></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={counts.data?.length??0} onPage={setPage}/>
     </Panel>
     <DialogPresence>{adding?<CountEditor items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);counts.reload();}}/>:null}</DialogPresence>
@@ -75,25 +77,37 @@ function CountEditor({items,warehouses,onClose,onSaved}:{items:MasterRecord[];wa
     if(result)onSaved(result);
   }
   return <Dialog open placement="end" title="ثبت شمارش" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={()=>void save()}>ثبت پیش‌نویس</Button>}><div className="space-y-3">
-    <SelectField id="count-warehouse_id" label="انبار" required value={warehouse} placeholder="انتخاب" options={warehouses.filter((row)=>row.is_active).map((row)=>({value:row.id,label:warehouseLabel(warehouses,row.id)}))} onChange={(e)=>setWarehouse(e.target.value)} error={fieldErrors.warehouse_id}/>
-    <TextField id="count-count_date" label="تاریخ شمارش (شمسی)" calendar ltr required value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.count_date}/>
-    <TextField id="count-reference" label="مرجع شمارش" required value={reference} onChange={(e)=>setReference(e.target.value)} error={fieldErrors.reference}/>
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">اقلام شمارش</h3><Button variant="secondary" onClick={()=>setLines((current)=>[...current,newLine()])}>افزودن ردیف</Button></div>
-    {lines.map((line,index)=><CountLineEditor key={index} index={index} line={line} items={items} update={(next)=>setLines((current)=>current.map((row,i)=>i===index?next:row))} remove={lines.length>1?()=>setLines((current)=>current.filter((_,i)=>i!==index)):undefined}/>)}
+    <Panel className="@container">
+      <DocumentEntryFields>
+        <SelectField id="count-warehouse_id" label="انبار" required value={warehouse} placeholder="انتخاب"
+          options={warehouses.filter(row => row.is_active).map(row => ({ value: row.id, label: warehouseLabel(warehouses,row.id) }))}
+          onChange={event => setWarehouse(event.target.value)} error={fieldErrors.warehouse_id} />
+        <TextField id="count-count_date" label="تاریخ شمارش (شمسی)" calendar ltr required value={date}
+          onChange={event => setDate(event.target.value)} error={fieldErrors.count_date} />
+        <TextField id="count-reference" label="مرجع شمارش" required value={reference}
+          onChange={event => setReference(event.target.value)} error={fieldErrors.reference} />
+      </DocumentEntryFields>
+    </Panel>
+    <DocumentEntryLines id="count-lines" title={`اقلام شمارش (${toPersianDigits(String(lines.length))})`}
+      add={{ label: 'افزودن ردیف', disabled: busy, onClick: () => setLines(current => [...current, newLine()]) }}>
+      {lines.map((line, index) => <CountLineEditor key={index} index={index} line={line} items={items}
+        update={next => setLines(current => current.map((row, i) => i === index ? next : row))}
+        remove={lines.length > 1 ? () => setLines(current => current.filter((_, i) => i !== index)) : undefined} />)}
+    </DocumentEntryLines>
     <FormMessage>{formError}</FormMessage>
   </div></Dialog>;
 }
 function CountLineEditor({line,index,items,update,remove}:{line:CountLineInput;index:number;items:MasterRecord[];update:(line:CountLineInput)=>void;remove?:()=>void}){
   const {company:{company_id:id}}=useCompany();
   const lots=useResource(line.item_id?`count-lots:${id}:${line.item_id}`:null,(signal)=>inventoryOperationsApi.lots(id,line.item_id,signal));
-  return <section className="rounded-control border border-border bg-surface p-3 space-y-3">
+  return <li className="grid min-w-0 grid-cols-1 gap-3 py-3 sm:grid-cols-2">
     <SelectField id={`count-item-${index}`} label="کالا" required value={line.item_id} placeholder="انتخاب" options={items.filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))} onChange={(e)=>update({...line,item_id:e.target.value,lot_id:null})}/>
     {lots.data?.length?<SelectField id={`count-lot-${index}`} label="سری / بچ" value={line.lot_id??''} options={[{value:'',label:'بدون سری'},...lots.data.map((lot)=>({value:lot.id,label:lot.lot_code}))]} onChange={(e)=>update({...line,lot_id:e.target.value||null})}/>:null}
     <SelectField id={`count-state-${index}`} label="وضعیت" value={line.stock_state} options={[{value:'available',label:'در انبار'},{value:'quarantined',label:'قرنطینه'}]} onChange={(e)=>update({...line,stock_state:e.target.value as CountLineInput['stock_state']})}/>
     <TextField id={`count-qty-${index}`} label="مقدار شمارش‌شده" required value={line.counted_quantity} onChange={(e)=>update({...line,counted_quantity:e.target.value})}/>
     <TextField id={`count-reason-${index}`} label="علت اختلاف" value={line.reason??''} onChange={(e)=>update({...line,reason:e.target.value||null})}/>
     {remove?<Button variant="secondary" onClick={remove}>حذف ردیف</Button>:null}
-  </section>;
+  </li>;
 }
 function CountReview({count,items,onClose,onUpdated}:{count:Count;items:MasterRecord[];onClose:()=>void;onUpdated:(row:Count)=>void}){
   const {company:{company_id:id},can}=useCompany();
@@ -121,7 +135,11 @@ function CountReview({count,items,onClose,onUpdated}:{count:Count;items:MasterRe
   }
   const journal=useResource(posting?`count-journal:${id}:${posting.journal_id}:${posting.version}:${posting.status}`:null,(signal)=>journalsApi.get(id,posting!.journal_id,signal));
   return <Dialog open placement="end" title={count.reference} onClose={()=>{if(!busy)onClose();}}><div className="space-y-4">
-    <p>{formatDate(count.count_date)} · {status[count.status]}</p>
+    <DetailFields fields={[
+      ['تاریخ شمارش', formatDate(count.count_date), 'date'],
+      ['وضعیت', status[count.status] ?? count.status, 'status'],
+      ['نسخه', toPersianDigits(String(count.version)), 'version'],
+    ]} />
     <Table caption="شمارش و اختلاف"><THead><tr><TH>کالا</TH><TH>سیستم</TH><TH>شمارش</TH><TH>اختلاف</TH><TH>ارزش اختلاف</TH></tr></THead><tbody>{count.lines.map((line)=><TR key={line.position}><TD>{items.find((item)=>item.id===line.item_id)?.name??line.item_id}</TD><TD>{formatOrderQuantity(line.expected_quantity)}</TD><TD>{formatOrderQuantity(line.counted_quantity)}</TD><TD>{formatOrderQuantity(line.difference_quantity)}</TD><TD>{variance.data?.find((row)=>row.position===line.position)?.value_irr!==null&&variance.data?.find((row)=>row.position===line.position)?.value_irr!==undefined?formatOrderAmount(variance.data.find((row)=>row.position===line.position)!.value_irr!):'نامشخص'}</TD></TR>)}</tbody></Table>
     {variance.error?<FormMessage>{errorMessage(variance.error)}</FormMessage>:null}
     {count.status==='draft'&&!shortages&&!surplus&&can('inventory','approve')?<Button busy={busy} onClick={async()=>{const result=await submit(()=>inventoryReviewApi.confirm(id,count));if(result)onUpdated(result);}}>تأیید نسخه شمارش</Button>:null}

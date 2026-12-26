@@ -1,7 +1,7 @@
 'use client';
 import { detailIcon } from '@/components/ui/detail';
 
-import { InvoiceDetail } from './invoice-detail';
+import { TradeDocumentDetail } from './trade-document-detail';
 
 import { useState } from 'react';
 import { FxRateFields } from './fx-rate-fields';
@@ -18,12 +18,13 @@ import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { useServiceInvoiceDraft } from '@/hooks/use-service-invoice-draft';
 import { DocumentEntryLayout, DocumentEntryLines } from '@/components/ui/document-entry';
-import { InvoiceLine, InvoiceSummary, type InvoiceLayout } from './invoice-entry';
+import { InvoiceLine, InvoiceSummary, InvoiceTotals, type InvoiceLayout } from './invoice-entry';
 import { toPersianDigits } from '@/lib/format';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { purchaseInvoicePostingApi, tradeDocumentsApi, type TradeDocumentScope } from '@/lib/api/trade-documents';
 import { errorMessage } from '@/lib/api/messages';
 import { journalDateToIso } from '@/lib/journal-format';
+import { parseOrderDecimal } from '@/lib/trade-orders';
 import { PurchaseInvoicePostingReview } from './purchase-invoice-posting-review';
 import { orderIcons } from './order-icons';
 import { ConfirmDialog, Dialog, DialogPresence } from '@/components/ui/dialog';
@@ -51,11 +52,13 @@ export function ServiceInvoiceEditor({ onBusy, layout }: { onBusy: (busy: boolea
         action={!services.length && can('items', 'create') ? <ButtonLink href={`/companies/${id}/settings/master-data/item`}>تعریف خدمت</ButtonLink> : undefined} />
     </DocumentEntryLayout>;
   }
-  return <DocumentEntryLayout {...layout} form={{ id: prefix + '-form', busy, onSubmit: event => {
+  const vat = treatment === 'none' ? '0' : treatment ? parseOrderDecimal(draft.vat, Boolean(currency)) : null;
+  return <DocumentEntryLayout {...layout} summary={<InvoiceTotals subtotal={draft.subtotal} currency={currency} vat={vat} />}
+    form={{ id: prefix + '-form', busy, onSubmit: event => {
     event.preventDefault();
     if (!busy) void draft.save();
   } }}>
-    <InvoiceSummary subtotal={draft.subtotal} currency={currency} date={draft.date} prefix={prefix}
+    <InvoiceSummary date={draft.date} prefix={prefix}
       onDate={draft.changeDate} error={fieldErrors.document_date} disabled={busy}>
       <ReferenceField id={prefix + '-supplier_id'} label="تأمین‌کننده" required value={draft.supplier} placeholder="انتخاب"
         kind="counterparty" records={draft.parties} disabled={busy}
@@ -119,17 +122,20 @@ export function ServiceInvoiceDetail({orderId,invoiceId}:{orderId:string;invoice
   function refresh(){resource.reload();document.reload();setRevision(current=>current+1);}
   async function approve(){if(posting && await submit(()=>purchaseInvoicePostingApi.post(scope,invoiceId,{version:posting.version,digest:posting.digest}))){setConfirm(false);refresh();}}
   async function withdraw(){if(!invoice||!reason.trim())return withdrawal.reject({reason:'علت ابطال را وارد کنید.'});if(await withdrawal.submit(()=>purchaseInvoicePostingApi.withdraw(scope,invoiceId,{version:invoice.version,reason:reason.trim()})))router.push(`/companies/${id}/purchases/services`);}
-  return <><PageHeader icon={<orderIcons.purchase size={24}/>} title="فاکتور خرید خدمات"/>
-    {document.loading||resource.loading?<SkeletonRows/>:document.error||resource.error?<ErrorState message={errorMessage(document.error??resource.error)} action={<Button onClick={refresh}>تلاش مجدد</Button>}/>:invoice&&invoice.warehouse_id===null?<>
-      <InvoiceDetail invoice={invoice} order={order.data} scope={scope} listPage={0} label="فاکتور خرید خدمات"
-        actions={<>
-          {posting && invoice.status === 'draft' && can('purchasing', 'approve') && can('journals', 'approve') && can('journals', 'post') &&
-            <Button icon={detailIcon('status')} onClick={() => setConfirm(true)}>تأیید نسخه و ثبت قطعی</Button>}
-          {invoice.status === 'draft' && can('purchasing', 'approve') && can('journals', 'view') &&
-            <Button icon={detailIcon('cancel')} variant="destructive" onClick={() => setWithdrawing(true)}>ابطال پیش‌نویس</Button>}
-          {invoice.status === 'posted' && can('settlements', 'view') && can('purchasing', 'view') && can('counterparties', 'view') &&
-            <ButtonLink icon={detailIcon('balance')} variant="soft" href={`/companies/${id}/treasury/payables`}>بدهی‌های باز</ButtonLink>}
-        </>} sections={[
+  const loading = document.loading || resource.loading || order.loading;
+  const error = document.error ?? resource.error ?? order.error;
+  const actions = !loading && !error && invoice && invoice.warehouse_id === null && <>
+    {posting && invoice.status === 'draft' && can('purchasing', 'approve') && can('journals', 'approve') && can('journals', 'post') &&
+      <Button icon={detailIcon('status')} onClick={() => setConfirm(true)}>تأیید نسخه و ثبت قطعی</Button>}
+    {invoice.status === 'draft' && can('purchasing', 'approve') && can('journals', 'view') &&
+      <Button icon={detailIcon('cancel')} variant="destructive" onClick={() => setWithdrawing(true)}>ابطال پیش‌نویس</Button>}
+    {invoice.status === 'posted' && can('settlements', 'view') && can('purchasing', 'view') && can('counterparties', 'view') &&
+      <ButtonLink icon={detailIcon('balance')} variant="soft" href={`/companies/${id}/treasury/payables`}>بدهی‌های باز</ButtonLink>}
+  </>;
+  return <><PageHeader icon={<orderIcons.purchase size={24}/>} title="فاکتور خرید خدمات" actions={actions} />
+    {loading ? <SkeletonRows/> : error ? <ErrorState message={errorMessage(error)}
+      action={<Button onClick={order.error ? order.reload : refresh}>تلاش مجدد</Button>} /> : invoice && invoice.warehouse_id === null ? <>
+      <TradeDocumentDetail document={invoice} order={order.data} scope={scope} listPage={0} label="فاکتور خرید خدمات" sections={[
         { value: 'posting', label: 'ثبت حسابداری', content: posting && <PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={0} services /> },
         { value: "tax", label: "مالیات", content: invoice.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={invoice} revision={revision}/> },
         { value: "returns", label: "برگشت‌ها", content: invoice.status==='posted'&&<DocumentReturnsPanel scope={scope} invoice={invoice} onPosted={refresh}/> },

@@ -1,5 +1,10 @@
 import { useLayoutEffect, useRef } from 'react';
 
+export function durationInMilliseconds(styles: CSSStyleDeclaration, token: string): number {
+  const value = styles.getPropertyValue(token).trim();
+  return Number.parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
+}
+
 const reveals = {
   page: 'motion-safe:animate-page-reveal',
   content: 'motion-safe:animate-content-reveal',

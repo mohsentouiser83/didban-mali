@@ -8,8 +8,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DetailIdentity, DetailFields, type DetailValue } from '@/components/ui/detail';
 import { Dialog } from '@/components/ui/dialog';
-import { Panel } from '@/components/ui/panel';
-import { SectionTabs } from '@/components/ui/section-tabs';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { DocumentEntryLayout } from '@/components/ui/document-entry';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -42,35 +42,43 @@ export function JournalDocument({ journal, typeLabel = kindLabel[journal.kind], 
     ['تاریخ سند', formatDate(journal.document_date), 'date'],
     ['نسخه', version, 'version'],
   ];
-  if (branch) fields.push(['شعبه', branch, 'branch']);
+  if (journal.currency_code && journal.rate_irr && journal.rate_effective_date) {
+    fields.push(
+      ['ارز سند', journal.currency_code, 'type'],
+      ['نرخ تبدیل', `${formatJournalAmount(journal.rate_irr, 'IRR')} ریال`, 'amount'],
+      ['تاریخ نرخ', formatDate(journal.rate_effective_date), 'date'],
+      ['منبع نرخ', journal.rate_source ?? 'نامشخص', 'source'],
+      ['نسخهٔ نرخ', toPersianDigits(String(journal.rate_version)), 'version'],
+    );
+    if (journal.rate_confirmed_at) fields.push(['زمان تأیید نرخ', formatDateTime(journal.rate_confirmed_at), 'time']);
+  }
   if (journal.posted_at) fields.push(['زمان ثبت قطعی', formatDateTime(journal.posted_at), 'time']);
   if (journal.source_number) fields.push(['سند مبنا', <bdi key="source" dir="ltr">{journal.source_number}</bdi>, 'source']);
   return (
-    <>
-      <JournalSummary debit={journal.total_debit_irr} credit={journal.total_credit_irr} unit={journal.display_unit}>
+    <DocumentEntryLayout summaryLabel="خلاصهٔ سند" summary={
+      <JournalSummary debit={journal.total_debit_irr} credit={journal.total_credit_irr} unit={journal.display_unit} />
+    }>
+      <Panel className="grid min-w-0 gap-3 @container">
         <DetailIdentity reference={journal.number ?? `${number.slice(0, 10)}…`}
           status={<Badge tone={posted ? 'success' : 'neutral'}>{posted ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge>}
           title={journal.description || typeLabel} date={formatDate(journal.document_date)} version={version}
-          location={branch && <span className="inline-flex items-center gap-1.5"><BuildingsIcon size={18} />{branch}</span>} />
-      </JournalSummary>
-      <Panel className="min-w-0">
-        <SectionTabs label="جزئیات سند" sections={[
-          { value: 'lines', label: `ردیف‌ها (${toPersianDigits(String(journal.lines.length))})`, content: <>
-            <Lines key={journal.version} journal={journal} />
-            {journal.replacement && <section className="space-y-4 border-t border-border pt-4">
-              <h2 className="font-medium">سند جایگزین</h2>
-              {journal.replacement.description && <p className="whitespace-pre-wrap wrap-anywhere">{journal.replacement.description}</p>}
-              <Lines key={`replacement-${journal.version}`} journal={journal} replacement={journal.replacement} />
-            </section>}
-          </> },
-          { value: 'details', label: 'مشخصات ثبت', content: <>
-            <DetailFields fields={fields} />
-            {details}
-          </> },
-          { value: 'evidence', label: 'شواهد اختتامیه', content: evidence },
-        ]} />
+          location={<span className="inline-flex items-center gap-1.5"><BuildingsIcon size={18} />
+            {journal.branch_id ? branch ?? 'نامشخص' : 'شعبه مرکزی'}
+          </span>} />
+        <DetailFields fields={fields} className="border-t border-border pt-3 sm:grid-cols-2 @min-[34rem]:grid-cols-3" />
+        {details}
       </Panel>
-    </>
+      <Panel className="grid min-w-0 gap-3">
+        <PanelTitle>ردیف‌ها ({toPersianDigits(String(journal.lines.length))})</PanelTitle>
+        <Lines key={journal.version} journal={journal} />
+        {journal.replacement && <section className="space-y-4 border-t border-border pt-4">
+          <h2 className="font-medium">سند جایگزین</h2>
+          {journal.replacement.description && <p className="whitespace-pre-wrap wrap-anywhere">{journal.replacement.description}</p>}
+          <Lines key={`replacement-${journal.version}`} journal={journal} replacement={journal.replacement} />
+        </section>}
+      </Panel>
+      {evidence && <Panel className="min-w-0">{evidence}</Panel>}
+    </DocumentEntryLayout>
   );
 }
 
@@ -86,6 +94,8 @@ function Lines({ journal, replacement }: { journal: Journal; replacement?: NonNu
   if (selected) {
     fields.push(['حساب معین', selected.account_title, 'account'], ['کد حساب', <bdi key="code" dir="ltr" className="font-mono">{selected.account_code}</bdi>, 'reference'],
       [side(selected), `${amount(selected.amount_irr)} ${unit}`, 'amount']);
+    if (selected.amount_currency) fields.push(['مبلغ ارزی', `${formatJournalAmount(selected.amount_currency, 'IRR')} ${selected.currency_code}`, 'amount']);
+    else if (selected.unit === 'toman') fields.push(['مبلغ ورودی', `${formatJournalAmount(selected.amount, 'IRR')} تومان`, 'amount']);
     if (selected.description) fields.push(['شرح ردیف', selected.description, 'note']);
     if (selected.project_label) fields.push(['پروژه', selected.project_label, 'work']);
     if (selected.cost_center_label) fields.push(['مرکز هزینه', selected.cost_center_label, 'group']);
@@ -104,7 +114,8 @@ function Lines({ journal, replacement }: { journal: Journal; replacement?: NonNu
         <TH className="max-md:hidden">شرح و تخصیص</TH>
       </tr></THead>
       <tbody>{entry.lines.map(line => {
-        const info = [line.description !== entry.description && line.description, line.detail1_label, line.detail2_label, line.project_label, line.cost_center_label, line.sales_channel_label].filter(Boolean);
+        const info = [line.amount_currency && `${formatJournalAmount(line.amount_currency, 'IRR')} ${line.currency_code}`,
+          line.description !== entry.description && line.description, line.detail1_label, line.detail2_label, line.project_label, line.cost_center_label, line.sales_channel_label].filter(Boolean);
         const debit = line.side === 'debit';
         return <TR key={line.position} detail={() => select(line)}>
           <TD className="sm:min-w-48">
@@ -122,7 +133,7 @@ function Lines({ journal, replacement }: { journal: Journal; replacement?: NonNu
         </TR>;
       })}</tbody>
     </Table>
-    <JournalBalance debit={entry.total_debit_irr} credit={entry.total_credit_irr} unit={journal.display_unit} />
+    {replacement && <JournalBalance debit={entry.total_debit_irr} credit={entry.total_credit_irr} unit={journal.display_unit} />}
     <Dialog open={Boolean(selected)} onClose={() => select(undefined)} icon={<BankIcon size={20} />} title={`ردیف ${toPersianDigits(String(selected?.position ?? ''))}`} placement="end">
       <DetailFields fields={fields} className="sm:grid-cols-2" />
     </Dialog>

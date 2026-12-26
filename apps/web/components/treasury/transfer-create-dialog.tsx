@@ -20,6 +20,9 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { positiveRials } from '@/lib/settlement-amounts';
 
 import { BankFeeField, bankFeeError } from './bank-fee-field';
+import { bankDetails, TreasurySummary } from './treasury-summary';
+import { Panel } from '@/components/ui/panel';
+import { DocumentEntryLayout } from '@/components/ui/document-entry';
 
 type TransferProps = {
   original?: TreasuryTransfer;
@@ -32,10 +35,12 @@ export function TransferCreateDialog({ original, onClose, onCreated }: TransferP
   return <Dialog open title={original ? 'ثبت انتقال جایگزین' : 'ثبت انتقال وجه'} placement="end"
     onClose={() => { if (!draft.busy) onClose(); }}
     footer={<><Button variant="cancel" disabled={draft.busy} onClick={onClose}>انصراف</Button>{draft.submitButton}</>}>
-    <div className="grid gap-3 @container">
-      {draft.headerFields}
-      {draft.fields}
-    </div>
+    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ انتقال" summary={draft.summary}>
+      <Panel className="grid min-w-0 gap-3 @container">
+        {draft.headerFields}
+        {draft.fields}
+      </Panel>
+    </DocumentEntryLayout>
   </Dialog>;
 }
 
@@ -105,7 +110,9 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
   }
 
   return {
-    busy, save, amountIrr: positiveRials(amount) ? amount : null, unavailable: loading || Boolean(loadError),
+    busy, save, unavailable: loading || Boolean(loadError),
+    summary: <TreasurySummary label="مبلغ انتقال" amount={positiveRials(amount) ? amount : null}
+      details={showFee ? bankDetails(amount, fee, 'transfer') : []} />,
     submitButton: <Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button>,
     headerFields: <DocumentEntryFields>
       <TextField id="transfer-create-transfer_date" label="تاریخ انتقال" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.transfer_date} />
@@ -116,7 +123,10 @@ export function useTransferDraft({ original, onCreated, enabled = true }: {
     fields: <div className="grid gap-3">
       <div className="grid min-w-0 gap-2 sm:grid-cols-2">
         <SelectField id="transfer-create-source_id" label="مبدأ وجه" required placeholder="انتخاب بانک یا صندوق" value={sourceId}
-          options={options.filter(row => row.value !== destinationId)} onChange={(event) => setSourceId(event.target.value)} error={fieldErrors.source_id} />
+          options={options.filter(row => row.value !== destinationId)} onChange={event => {
+            setSourceId(event.target.value);
+            setFee('');
+          }} error={fieldErrors.source_id} />
         <SelectField id="transfer-create-destination_id" label="مقصد وجه" required placeholder="انتخاب بانک یا صندوق" value={destinationId}
           options={options.filter(row => row.value !== sourceId)} onChange={(event) => setDestinationId(event.target.value)} error={fieldErrors.destination_id} />
       </div>

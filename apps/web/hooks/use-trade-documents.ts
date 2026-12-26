@@ -32,9 +32,10 @@ export function useTradeDocument(scope: TradeDocumentScope, documentId: string) 
   );
 }
 
-export function useOppositeTradeDocuments(scope: TradeDocumentScope, warehouseId: string | null) {
+export function useOppositeTradeDocuments(scope: TradeDocumentScope, warehouseId: string | null, allWarehouses = false) {
   const opposite = { ...scope, documentType: oppositeDocumentType(scope.documentType) };
-  return useResource(warehouseId ? `trade-document-references:${scopeKey(opposite)}:${warehouseId}` : null, async (signal) => {
+  const enabled = scope.orderId && (warehouseId || allWarehouses);
+  return useResource(enabled ? `trade-document-references:${scopeKey(opposite)}:${warehouseId ?? 'all'}` : null, async (signal) => {
     const limit = 100;
     const documents: TradeDocument[] = [];
     const seen = new Set<string>();

@@ -51,17 +51,17 @@ export function InventoryAdjustmentsView(){
     action={<Button onClick={warehouses.reload}>تلاش مجدد</Button>}/>;
   if (!valid) return <EmptyState title="انبار در دسترس نیست."/>;
   return <>
-    <PageHeader icon={<BoxArrowDownIcon size={24}/>} title="تعدیلات انبار" description={description}/>
+    <PageHeader icon={<BoxArrowDownIcon size={24}/>} title="تعدیلات انبار" description={description}
+      actions={createOptions.length ? <Button onClick={() => setChoosing(true)}>ثبت تعدیل</Button> : null} />
     <Panel className="space-y-4">
       <Table caption="سوابق تعدیلات انبار" searchScope="all"
-        actions={createOptions.length ? <Button onClick={()=>setChoosing(true)}>ثبت تعدیل</Button> : null}
         serverFilters={{ 0: {
         value: choices.find(option => option.value === type)?.label ?? '',
         options: choices.map(option => option.label),
         onChange: label => setType(choices.find(option => option.label === label)?.value ?? ''),
       } }} emptyContent={records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>}/>:<EmptyState title={type ? "تعدیلی مطابق فیلتر یافت نشد." : "تعدیلی ثبت نشده است."}/>}>
         <THead><tr><TH>نوع سند</TH><TH>مرجع / کالا</TH><TH>تاریخ</TH><TH>مبلغ (ریال)</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
-        <tbody>{!records.loading&&!records.error&&rows.map(row=><TR key={`${row.kind}:${adjustmentId(row)}`}><TD value={adjustmentLabels[adjustmentType(row)]}><Badge tone="primary">{adjustmentLabels[adjustmentType(row)]}</Badge></TD><TD>{reference(row)}</TD><TD>{formatDate(adjustmentDate(row))}</TD><TD>{formatOrderAmount(adjustmentAmount(row))}</TD><TD><Badge tone={adjustmentStatus(row)==='posted'?'success':'neutral'}>{statusLabels[adjustmentStatus(row)]??adjustmentStatus(row)}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${adjustmentId(row)}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(row) }]}/></TD></TR>)}</tbody>
+        <tbody>{!records.loading&&!records.error&&rows.map(row=><TR key={`${row.kind}:${adjustmentId(row)}`} detail={() => setSelected(row)}><TD value={adjustmentLabels[adjustmentType(row)]}><Badge tone="primary">{adjustmentLabels[adjustmentType(row)]}</Badge></TD><TD>{reference(row)}</TD><TD>{formatDate(adjustmentDate(row))}</TD><TD>{formatOrderAmount(adjustmentAmount(row))}</TD><TD><Badge tone={adjustmentStatus(row)==='posted'?'success':'neutral'}>{statusLabels[adjustmentStatus(row)]??adjustmentStatus(row)}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${adjustmentId(row)}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(row) }]}/></TD></TR>)}</tbody>
       </Table>
     </Panel>
     <Dialog open={choosing} title="نوع تعدیل" onClose={()=>setChoosing(false)}>

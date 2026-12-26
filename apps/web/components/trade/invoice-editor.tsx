@@ -1,9 +1,9 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { ViewTabs } from '@/components/ui/selection';
+import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { errorMessage } from '@/lib/api/messages';
@@ -20,7 +20,9 @@ export function InvoiceEditor({ initial }: { initial?: EditorKind }) {
   const [selected, setSelected] = useState(initial ?? query.get('type'));
   const [busy, setBusy] = useState(false);
   const [visited, setVisited] = useState<EditorKind[]>([]);
-  const tabId = useId();
+  useLayoutEffect(() => {
+    if (visited.length) document.getElementById('invoice-type')?.focus({ preventScroll: true });
+  }, [selected, visited]);
   if (!access && loading) return <SkeletonRows />;
   if (!access) return <ErrorState message={errorMessage(error)} action={<Button onClick={reload}>تلاش مجدد</Button>} />;
 
@@ -37,19 +39,18 @@ export function InvoiceEditor({ initial }: { initial?: EditorKind }) {
   if (!active) return <EmptyState title="مجوز ثبت فاکتور یا پیش‌فاکتور ندارید." />;
   const canList = active === 'quote' || can('purchasing', 'view') || can('sales', 'view');
   const back = canList ? `/companies/${id}/${active === 'quote' ? 'sales/quotes' : 'trade/invoices'}` : undefined;
-  const tabs = options.length > 1 && <ViewTabs label="نوع سند" value={active} options={options} disabled={busy}
-    panelIdPrefix={tabId} onChange={next => {
+  const typeField = options.length > 1 && <SelectField id="invoice-type" label="نوع سند" value={active}
+    options={options} disabled={busy} onChange={event => {
       if (busy) return;
-      if (!visited.includes(active)) setVisited([...visited, active]);
-      setSelected(next);
+      setVisited(current => current.includes(active) ? current : [...current, active]);
+      setSelected(event.target.value);
     }} />;
 
   return <>{options.filter(option => option.value === active || visited.includes(option.value)).map(({ value: kind, label }) => {
     const Icon = orderIcons[kind === 'purchase' || kind === 'services' ? 'purchase' : 'sale'];
-    const layout = { title: kind === 'quote' ? 'پیش‌فاکتور جدید' : `فاکتور ${label}`, icon: <Icon size={24} />, back, tabs: kind === active && tabs };
-    return <div key={kind} hidden={kind !== active} className="min-w-0"
-      id={`${tabId}-panel-${kind}`} role={options.length > 1 ? 'tabpanel' : undefined}
-      aria-labelledby={options.length > 1 ? `${tabId}-tab-${kind}` : undefined}>
+    const layout = { title: kind === 'quote' ? 'پیش‌فاکتور جدید' : `فاکتور ${label}`, icon: <Icon size={24} />, back,
+      tabs: kind === active && typeField };
+    return <div key={kind} hidden={kind !== active} className="min-w-0">
       {kind === 'services' ? <ServiceInvoiceEditor onBusy={setBusy} layout={layout} />
         : <DirectInvoiceEditor kind={kind} onBusy={setBusy} layout={layout} />}
     </div>;

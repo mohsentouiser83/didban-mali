@@ -262,7 +262,15 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
   return <div ref={root} className={cn('min-w-0 rounded-panel border border-border bg-surface motion-surface', expanded && 'fixed inset-0 z-30 flex flex-col overflow-y-auto rounded-none p-3 sm:p-5', className)}>
     {statistics && <ListStatistics statistics={statistics} rows={filtered.map(({ row }) => row.props.statistics ?? {})} />}
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-4">
-      <div className="w-full sm:w-96"><SearchInput label={searchLabel} placeholder="جست‌وجو در جدول" value={search} onChange={event => setSearch(event.target.value)} /></div>
+      <div className="w-full sm:w-96">
+        <SearchInput
+          className="border-border"
+          label={searchLabel}
+          placeholder="جست‌وجو در جدول"
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+        />
+      </div>
       <TableToolGroup>
         {!fixedColumns && <TableToolButton label="نما‌های جدول" icon={<BookmarkSimpleIcon size={18}/>} aria-haspopup="dialog" onClick={openViews} />}
         {tree && <>

@@ -39,12 +39,13 @@ import { LiveFormContext } from '@/hooks/use-live-form';
 import { useAllocationCommands } from '@/hooks/use-settlement-commands';
 import { useSettlementAllocations } from '@/hooks/use-settlement-allocations';
 import { DocumentEntryLines, DocumentEntryRow } from '@/components/ui/document-entry';
-import { DetailSummary } from '@/components/ui/detail';
-import { formatJournalAmount } from '@/lib/journal-format';
+import { bankDetails, TreasuryRecord } from '@/components/treasury/treasury-summary';
+import { useCreditReferences } from '@/components/treasury/credit-controls';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 import type { Journal } from '@/lib/api/journals';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
-import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
+import { formatOrderAmount, formatOrderQuantity, tradeOrderPath } from '@/lib/trade-orders';
 
 const statusLabels = { unprepared: 'ثبت اولیه', draft: 'پیش‌نویس سند', posted: 'ثبت قطعی', reversed: 'برگشت‌خورده' };
 const money = (value: string | null | undefined) => value == null ? '—' : formatOrderAmount(value);
@@ -193,6 +194,9 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
   const canPrepare = can('settlements','create') && can('journals','create') && (item.status === 'unprepared' || item.status === 'draft');
   const canPost = can('settlements','approve') && can('journals','approve') && can('journals','post');
   const review = useSettlementAllocations(item, canPrepare);
+  const { branches } = useCreditReferences(item.branch_id ?? '');
+  const orderId = item.sales_order_id ?? item.purchase_order_id;
+  const orderPath = tradeOrderPath(id, item.direction === 'receipt' ? 'sale' : 'purchase');
   const { openItems } = review;
   const fieldMap: Record<string, string> = {};
   review.allocations.forEach((row, index) => {
@@ -225,7 +229,10 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
 
   async function prepareReversal() {
     const iso = journalDateToIso(date);
-    if (!iso || !reason.trim()) return reject({ reason: 'تاریخ و دلیل برگشت را وارد کنید.' });
+    if (!iso || iso < item.settlement_date || !reason.trim()) return reject({
+      ...(!iso || iso < item.settlement_date ? { document_date: 'تاریخ برگشت باید در تاریخ سند یا پس از آن باشد.' } : {}),
+      ...(!reason.trim() ? { reason: 'دلیل برگشت را وارد کنید.' } : {}),
+    });
     const body = { document_date: iso, reason: reason.trim() };
     const journal = await submit(() => settlementsApi.prepareReversal(id,item.direction,item.id,body,requestKey(body)));
     if (journal) setReversal(journal);
@@ -238,24 +245,45 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
   }
 
   const actions = canPrepare ? (
-      <Button busy={busy} disabled={openItems.loading || Boolean(openItems.error)} busyLabel="در حال آماده‌سازی" variant="secondary" onClick={() => void prepare()}>آماده‌سازی پیش‌نویس سند</Button>
+      <Button busy={busy} disabled={openItems.loading || Boolean(openItems.error) || (item.status === 'draft' && !reviewDirty)}
+        busyLabel="در حال آماده‌سازی" variant="secondary" onClick={() => void prepare()}>
+        {item.status === 'draft' ? 'به‌روزرسانی پیش‌نویس' : 'آماده‌سازی پیش‌نویس سند'}
+      </Button>
     ) : reverse && !reversal ? (
       <Button busy={busy} onClick={() => void prepareReversal()}>آماده‌سازی برگشت</Button>
     ) : undefined;
   const content = (
     <div className="flex flex-col gap-4">
-      <DetailSummary label="خلاصهٔ سند" amountLabel={item.direction === 'receipt' ? 'مبلغ دریافت' : 'مبلغ پرداخت'}
-        amount={formatJournalAmount(item.amount_irr, 'IRR')} unit="ریال" extra={
-          <Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{statusLabels[item.status]}</Badge>
-        }>
-        <div className="min-w-0 space-y-1">
-          <p>{formatDate(item.settlement_date)} · {item.instrument_name}</p>
-          {item.bank_fee_irr != null && <p>کارمزد بانکی {money(item.bank_fee_irr)}</p>}
-          <p className="text-sm wrap-anywhere">{item.reference}{item.number && <> · <bdi dir="ltr">{item.number}</bdi></>}</p>
-          {item.currency_code && item.original_amount && <p>{formatOrderQuantity(item.original_amount)} {item.currency_code} · نرخ {item.settlement_rate_irr}</p>}
-        </div>
-      </DetailSummary>
-      {item.journal_id ? <ButtonLink href={`/companies/${id}/journals/${item.journal_id}`}>مشاهدهٔ سند حسابداری</ButtonLink> : null}
+      <TreasuryRecord embedded={!inline} label={item.direction === 'receipt' ? 'مبلغ دریافت' : 'مبلغ پرداخت'}
+        amount={item.amount_irr} details={[
+          ...bankDetails(item.amount_irr, item.bank_fee_irr, item.direction),
+          ...(item.currency_code && item.original_amount ? [
+            ['مبلغ ارزی', `${formatOrderQuantity(item.original_amount)} ${item.currency_code}`],
+            ['نرخ ارز', money(item.settlement_rate_irr)],
+          ] as const : []),
+          ...(item.allocated_irr != null ? [['تخصیص ثبت‌شده', money(item.allocated_irr)] as const] : []),
+          ...(item.advance_irr != null ? [[advanceLabel, money(item.advance_irr)] as const] : []),
+        ]} fields={[
+          ['تاریخ سند', formatDate(item.settlement_date), 'date'],
+          ['طرف حساب', item.counterparty_name, 'person'],
+          ['وضعیت', <Badge key="status" tone={item.status === 'posted' ? 'success' : 'neutral'}>{statusLabels[item.status]}</Badge>, 'status'],
+          ['روش تسویه', item.instrument_name, 'channel'],
+          ['مرجع', item.reference, 'reference'],
+          ['شعبه', item.branch_id ? branches.data?.find(row => row.id === item.branch_id)?.name ?? '—' : 'شعبه مرکزی', 'branch'],
+          ...(item.number ? [['شماره سند', item.number, 'reference'] as const] : []),
+          ...(item.version ? [['نسخهٔ سند', toPersianDigits(String(item.version)), 'version'] as const] : []),
+          ...(!canPrepare && item.evidence ? [['مدرک تخصیص', item.evidence, 'evidence'] as const] : []),
+        ]}>
+        <DetailActions>
+          {item.journal_id && can('journals','view') && <ButtonLink variant="soft" icon={detailIcon('evidence')}
+            href={`/companies/${id}/journals/${item.journal_id}`}>سند حسابداری</ButtonLink>}
+          {item.reversal_id && can('journals','view') && <ButtonLink variant="soft" icon={detailIcon('link')}
+            href={`/companies/${id}/journals/${item.reversal_id}`}>سند برگشت</ButtonLink>}
+          {orderId && <ButtonLink variant="soft" icon={detailIcon('link')} href={`${orderPath}/${orderId}`}>سفارش مرتبط</ButtonLink>}
+          {item.instrument_kind === 'check' && can('checks','view') && <ButtonLink variant="soft" icon={detailIcon('link')}
+            href={`/companies/${id}/treasury/checks/${item.instrument_id}`}>چک مرتبط</ButtonLink>}
+        </DetailActions>
+      </TreasuryRecord>
       {canPrepare ? <>
         <TextField id={prefix + '-evidence'} label="مدرک یا توضیح تخصیص" required maxLength={240}
           disabled={busy} value={evidence} onChange={event => {
@@ -292,15 +320,23 @@ export function SettlementDetails({ item, onClose, onUpdated, inline }: { inline
           </DocumentEntryLines>}
       </> : null}
       {item.entries.length ? <>
-        <p>نسخهٔ {toPersianDigits(String(item.version))} · تخصیص {money(item.allocated_irr)} · {advanceLabel} {money(item.advance_irr)}</p>
+        {!canPrepare && item.allocations.length > 0 && <Table caption="تخصیص به فاکتورها">
+          <THead><tr><TH>فاکتور</TH><TH>مبلغ تخصیص</TH>{item.currency_code && <TH>مبلغ ارزی</TH>}</tr></THead>
+          <tbody>{item.allocations.map(row => <TR key={row.invoice_id}>
+            <TD>{row.invoice_reference}</TD><TD>{money(row.amount_irr)}</TD>
+            {item.currency_code && <TD>{row.original_amount ? formatOrderQuantity(row.original_amount) : '—'} {item.currency_code}</TD>}
+          </TR>)}</tbody>
+        </Table>}
         <Table caption="ردیف‌های سند"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{item.entries.map((entry,i) => <TR key={i}><TD>{entry.account_title}</TD><TD>{entry.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{money(entry.amount_irr)}</TD></TR>)}</tbody></Table>
         {canPost && item.status === 'draft' ? <Button busy={busy} disabled={reviewDirty} busyLabel="در حال ثبت" onClick={() => void post()}>تأیید نسخه و ثبت قطعی</Button> : null}
       </> : null}
       {item.status==='posted'&&Number(item.advance_irr??0)>0?(item.purchase_order_id||item.sales_order_id?<AdvanceApplicationsPanel settlement={item} onUpdated={onUpdated}/>:<p className="text-sm text-muted">پیش‌پرداخت یا پیش‌دریافت بدون سفارش مرتبط ثبت شده است. برای تخصیص به فاکتور، گردش اصلاح و ثبت با سفارش مرتبط را بررسی کنید.</p>):null}
       {item.status === 'posted' && can('settlements','create') && !reverse ? <Button variant="secondary" onClick={() => setReverse(true)}>برگشت دریافت یا پرداخت</Button> : null}
       {reverse && !reversal ? <>
-        <TextField calendar id={prefix + '-date'} label="تاریخ برگشت" value={date} onChange={(e) => setDate(e.target.value)} />
-        <TextField id={prefix + '-reason'} label="دلیل برگشت" value={reason} onChange={(e) => setReason(e.target.value)} error={fieldErrors.reason} />
+        <TextField calendar id={prefix + '-document_date'} label="تاریخ برگشت" required value={date}
+          error={fieldErrors.document_date} onChange={(e) => setDate(e.target.value)} />
+        <TextField id={prefix + '-reason'} label="دلیل برگشت" required maxLength={240} value={reason}
+          onChange={(e) => setReason(e.target.value)} error={fieldErrors.reason} />
       </> : reverse && reversal ? <>
         <p>نسخهٔ {toPersianDigits(String(reversal.version))} · جمع بدهکار {money(reversal.total_debit_irr)} · جمع بستانکار {money(reversal.total_credit_irr)}</p>
         <Table caption="ردیف‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{reversal.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{money(line.amount_irr)}</TD></TR>)}</tbody></Table>

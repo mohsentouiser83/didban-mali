@@ -12,6 +12,7 @@ import { useCompany } from '@/components/workspace/company-access-provider';
 import { inventoryOperationsApi } from '@/lib/api/inventory-operations';
 import { errorMessage } from '@/lib/api/messages';
 import { FormMessage } from '@/components/ui/field';
+import { InvoiceLineTotal } from './invoice-entry';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/field';
@@ -46,27 +47,39 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
   const selectedMatches = new Set(line.matches.map(({ document_line_id }) => document_line_id));
   const candidates = references.filter(({ line: reference }) => reference.order_line_id === line.order_line_id);
   const available = candidates.some(({ line: reference }) => !selectedMatches.has(reference.id) && availableMatchQuantity(reference));
+  const remove = editor.lines.length > 1 && <Button variant="ghost" className="self-end justify-self-end px-0 text-danger"
+    aria-label={`حذف ردیف ${row}`} icon={<TrashIcon aria-hidden size={18} />}
+    disabled={editor.busy} onClick={() => editor.removeLine(index)} />;
+  const showLot = !invoice && Boolean(lots.data?.length);
 
   const fields = <>
       <div className={invoice
-        ? 'grid min-w-0 items-start gap-2 sm:grid-cols-2 @min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]'
-        : 'grid min-w-0 items-start gap-3 md:grid-cols-2 xl:grid-cols-3'}>
-        <SelectField id={`trade-document-${field}.order_line_id`} label={`ردیف سفارش ${row}`}
+        ? 'grid min-w-0 items-start gap-2 sm:grid-cols-2 @min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]'
+        : 'grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 @min-[36rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]'}>
+        <SelectField id={`${editor.prefix}-${field}.order_line_id`} label={`ردیف سفارش ${row}`}
           icon={<PackageIcon size={16} />} required placeholder="انتخاب ردیف سفارش" value={line.order_line_id}
           options={itemOptions} disabled={editor.busy} error={editor.fieldErrors[`${field}.order_line_id`]}
           onChange={(event) => editor.chooseOrderLine(index, event.target.value)} />
-        <TextField id={`trade-document-${field}.quantity`} label={original ? `مقدار (${original.unit})` : 'مقدار'}
+        <TextField id={`${editor.prefix}-${field}.quantity`} label={original ? `مقدار (${original.unit})` : 'مقدار'}
           icon={<HashIcon size={16} />} required ltr inputMode="decimal" value={line.quantity} disabled={editor.busy}
           error={editor.fieldErrors[`${field}.quantity`]}
           onChange={(event) => editor.updateLine(index, (value) => ({ ...value, quantity: event.target.value }))} />
-        {!invoice && lots.data?.length ? <SelectField id={`trade-document-${field}.lot_id`} label="سری / بچ کالا" value={line.lot_id} placeholder="انتخاب" options={[{value:'',label:'بدون سری'},...lots.data.map((lot)=>({value:lot.id,label:lot.lot_code}))]} onChange={(e)=>editor.updateLine(index,(value)=>({...value,lot_id:e.target.value}))} disabled={editor.busy} error={editor.fieldErrors[`${field}.lot_id`]}/> : null}
+        {!invoice && !showLot && remove}
+        {showLot && <div className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3">
+          <SelectField id={`${editor.prefix}-${field}.lot_id`} label="سری / بچ کالا"
+          value={line.lot_id} placeholder="انتخاب" options={[{value:'',label:'بدون سری'},...(lots.data ?? []).map(lot => ({value:lot.id,label:lot.lot_code}))]}
+          onChange={event => editor.updateLine(index, value => ({ ...value, lot_id: event.target.value }))}
+          disabled={editor.busy} error={editor.fieldErrors[`${field}.lot_id`]} />
+          {remove}
+        </div>}
         {lots.error?<FormMessage>{errorMessage(lots.error)}</FormMessage>:null}
         {invoice ? (
-          <AmountField id={`trade-document-${field}.unit_price_irr`} label={`قیمت واحد فاکتور (${editor.currency||'ریال'})`} icon={<TagIcon size={16} />}
+          <AmountField id={`${editor.prefix}-${field}.unit_price_irr`} label={`قیمت واحد (${editor.currency||'ریال'})`} icon={<TagIcon size={16} />}
             required value={line.unit_price_irr} disabled={editor.busy} error={editor.fieldErrors[`${field}.unit_price_irr`]??editor.fieldErrors[`${field}.unit_price_currency`]}
             hint={original && !editor.currency ? `قیمت واحد سفارش ${formatOrderAmount(original.unit_price_irr)}` : undefined}
             onValueChange={(unit_price_irr) => editor.updateLine(index, (value) => ({ ...value, unit_price_irr }))} />
         ) : null}
+        {invoice && <InvoiceLineTotal quantity={line.quantity} price={line.unit_price_irr} currency={editor.currency} />}
       </div>
       {matching && line.order_line_id && (line.matches.length > 0 || available) ? (
         <div className="flex flex-col gap-3 border-t border-border pt-3">
@@ -88,15 +101,15 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
               }];
             });
             return (
-              <div key={match.key} className="grid min-w-0 items-start gap-3 rounded-control border border-border bg-surface p-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
-                <SelectField id={`trade-document-${matchField}.document_line_id`} label={`ردیف سند مرتبط ${matchRow}`} required
+              <div key={match.key} className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-control border border-border bg-surface p-3 @min-[36rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
+                <SelectField id={`${editor.prefix}-${matchField}.document_line_id`} label={`ردیف سند مرتبط ${matchRow}`} required
                   icon={<LinkSimpleIcon size={16} />} placeholder="انتخاب ردیف سند" options={matchOptions} value={match.document_line_id}
                   disabled={editor.busy} error={editor.fieldErrors[`${matchField}.document_line_id`]}
                   onChange={(event) => editor.updateMatch(index, matchIndex, 'document_line_id', event.target.value)} />
-                <TextField id={`trade-document-${matchField}.quantity`} label="مقدار تطبیق" icon={<HashIcon size={16} />} required ltr
+                <TextField id={`${editor.prefix}-${matchField}.quantity`} label="مقدار تطبیق" icon={<HashIcon size={16} />} required ltr
                   inputMode="decimal" value={match.quantity} disabled={editor.busy} error={editor.fieldErrors[`${matchField}.quantity`]}
                   onChange={(event) => editor.updateMatch(index, matchIndex, 'quantity', event.target.value)} />
-                <Button className="justify-self-start md:mt-6" variant="secondary" aria-label={`حذف تطبیق ${matchRow}`}
+                <Button className="justify-self-start @min-[36rem]:mt-6" variant="secondary" aria-label={`حذف تطبیق ${matchRow}`}
                   icon={<TrashIcon aria-hidden size={16} />} disabled={editor.busy} onClick={() => editor.removeMatch(index, matchIndex)}>
                   حذف
                 </Button>
@@ -105,12 +118,9 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
           })}
         </div>
       ) : null}
-      {editor.lines.length > 1 ? (
-        <Button variant="secondary" aria-label={`حذف ردیف ${row}`} icon={<TrashIcon aria-hidden size={16} />}
-          disabled={editor.busy} onClick={() => editor.removeLine(index)}>حذف ردیف</Button>
-      ) : null}
+      {invoice && remove}
   </>;
-  return invoice
-    ? <li className="space-y-2 py-2 [&_:is(button,input)]:scroll-mt-28">{fields}</li>
-    : <section aria-label={`ردیف ${row}`} className="space-y-4 rounded-control border border-border p-3">{fields}</section>;
+  return <li aria-label={`ردیف ${row}`} className="space-y-2 py-2 [&_:is(button,input)]:scroll-mt-28 [&_:is(button,input)]:scroll-mb-36">
+    {fields}
+  </li>;
 }

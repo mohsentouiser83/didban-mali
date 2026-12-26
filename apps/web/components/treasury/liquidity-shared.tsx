@@ -1,9 +1,12 @@
 import { formatOrderAmount } from '@/lib/trade-orders';
+import type { Icon } from '@solar-icons/react/lib/types';
 import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
 import { CashOutIcon as CashRegisterIcon } from '@solar-icons/react/line-duotone/cash-out';
 import { LockIcon } from '@solar-icons/react/line-duotone/lock';
 import { WalletMoneyIcon as WalletIcon } from '@solar-icons/react/bold-duotone/wallet-money';
 import { MetricCard, MetricGrid } from '@/components/ui/metric-card';
+import { MetricNumber } from '@/components/ui/metric-number';
+import { formatJournalAmount } from '@/lib/journal-format';
 import type { CashPosition } from '@/lib/api/liquidity';
 
 const labels: Record<string,string> = {
@@ -23,13 +26,22 @@ const labels: Record<string,string> = {
 };
 export const liquidityLabel = (value:string) => labels[value] ?? value;
 export const money = (value:string|null|undefined) => value == null ? 'نامشخص' : formatOrderAmount(value);
+export function MoneyMetric({ value }: { value: string | null | undefined }) {
+  if (value == null) return 'نامشخص';
+  return <span><MetricNumber value={formatJournalAmount(value, 'IRR')} /> ریال</span>;
+}
+export function MoneyCard({ label, icon, value }: { label: string; icon: Icon; value: string | null }) {
+  return <MetricCard label={label} icon={icon} value={money(value)}>
+    <MoneyMetric value={value} />
+  </MetricCard>;
+}
 export const liquidityModules = ['treasury','reports','reconciliation','bank_accounts','cashboxes'];
 export function CashSummary({ position }: { position: CashPosition }) {
   return <MetricGrid>
-    <MetricCard label="وجه قابل استفاده" icon={WalletIcon}>{money(position.usable_irr)}</MetricCard>
-    <MetricCard label="مانده بانک" icon={BankIcon}>{money(position.bank_irr)}</MetricCard>
-    <MetricCard label="مانده صندوق" icon={CashRegisterIcon}>{money(position.cash_irr)}</MetricCard>
-    <MetricCard label="وجه مسدود" icon={LockIcon}>{money(position.restricted_irr)}</MetricCard>
+    <MoneyCard label="وجه قابل استفاده" icon={WalletIcon} value={position.usable_irr} />
+    <MoneyCard label="مانده بانک" icon={BankIcon} value={position.bank_irr} />
+    <MoneyCard label="مانده صندوق" icon={CashRegisterIcon} value={position.cash_irr} />
+    <MoneyCard label="وجه مسدود" icon={LockIcon} value={position.restricted_irr} />
   </MetricGrid>;
 }
 export function Coverage({ limits }: { limits: string[] }) {

@@ -1,5 +1,5 @@
 'use client';
-import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 
@@ -8,14 +8,14 @@ import { useNavigationRouter as useRouter } from '@/components/ui/navigation-mot
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
-import { Panel, PanelTitle } from '@/components/ui/panel';
+import { Panel } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { errorMessage } from '@/lib/api/messages';
 import { treasuryApi, type TreasuryTransfer } from '@/lib/api/treasury';
 import { formatDate } from '@/lib/format';
-import { formatOrderAmount } from '@/lib/trade-orders';
+import { bankDetails, TreasuryRecord } from './treasury-summary';
 import { TransferCreateDialog } from './transfer-create-dialog';
 import { TransferReversalPanel } from './transfer-reversal-panel';
 import { TransferStagePanel } from './transfer-stage-panel';
@@ -42,15 +42,18 @@ export function TransferRecordView({ transferId }: { transferId: string }) {
     {resource.loading && !record ? <Panel><SkeletonRows /></Panel> : resource.error ? <Panel>
       <ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>} />
     </Panel> : record && <>
-      <Panel className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <PanelTitle>{record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle><TransferBadge status={record.status} />
-        </div>
-        <DetailFields className="sm:grid-cols-2 lg:grid-cols-4" fields={[['مبدأ', record.source_name || '—', 'source'], ['مقصد', record.destination_name || '—', 'destination'], ['تاریخ انتقال', formatDate(record.transfer_date), 'date'],
-            ['مبلغ انتقال', formatOrderAmount(record.amount_irr), 'amount'],
-            ...(record.bank_fee_irr ? [['کارمزد بانکی', formatOrderAmount(record.bank_fee_irr), 'amount'] as const] : [])]} />
+      <TreasuryRecord label="مبلغ انتقال" amount={record.amount_irr}
+        details={bankDetails(record.amount_irr, record.bank_fee_irr, 'transfer')}
+        fields={[
+          ['تاریخ انتقال', formatDate(record.transfer_date), 'date'],
+          ['مرجع انتقال', record.reference, 'reference'],
+          ['وضعیت', <TransferBadge key="status" status={record.status} />, 'status'],
+          ['مبدأ', record.source_name || '—', 'source'],
+          ['مقصد', record.destination_name || '—', 'destination'],
+          ...(record.number ? [['شماره سند', record.number, 'reference'] as const] : []),
+        ]}>
         <DetailActions>
-          {record.bank_fee_document_id && <ButtonLink variant="soft" icon={detailIcon('evidence')}
+          {record.bank_fee_document_id && can('treasury', 'view') && <ButtonLink variant="soft" icon={detailIcon('evidence')}
             href={`${base}/operations/${record.bank_fee_document_id}`}>سند کارمزد بانکی</ButtonLink>}
           {record?.status === 'reversed' && can('treasury_transfers', 'create') && transfers.data && !replacement && !transfers.error &&
             <Button icon={detailIcon('add')} onClick={() => setReplacing(true)}>ثبت جایگزین</Button>}
@@ -58,8 +61,8 @@ export function TransferRecordView({ transferId }: { transferId: string }) {
           {replacement && <ButtonLink variant="soft" icon={detailIcon('link')} href={`${base}/transfers/${replacement.id}`}>مشاهدهٔ انتقال جایگزین</ButtonLink>}
         </DetailActions>
         {Boolean(transfers.error) && <ErrorState message={errorMessage(transfers.error)} action={<Button onClick={transfers.reload}>تلاش مجدد</Button>} />}
-      </Panel>
-      <SectionTabs label="مراحل انتقال وجه" sections={[
+      </TreasuryRecord>
+      <SectionTabs label="مراحل انتقال وجه" initialValue={record.status === 'reversed' ? 'reversal' : record.dispatch?.status === 'posted' ? 'receipt' : 'dispatch'} sections={[
         {value: 'dispatch', label: 'خروج وجه', content: <TransferStagePanel key={`${record.id}:dispatch:${record.dispatch?.version ?? 'new'}`} record={record} kind="dispatch" onUpdated={updated}/>},
         {value: 'receipt', label: 'دریافت وجه', content: <TransferStagePanel key={`${record.id}:receipt:${record.receipt?.version ?? 'new'}`} record={record} kind="receipt" onUpdated={updated}/>},
         {value: 'reversal', label: 'برگشت انتقال', content: (record.status === 'received' || record.status === 'reversed') && can('journals', 'view') &&

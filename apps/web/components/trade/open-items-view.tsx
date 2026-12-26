@@ -8,8 +8,10 @@ import { UsersGroupTwoRoundedIcon as UsersIcon } from '@solar-icons/react/line-d
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { BillListIcon as ReceiptIcon } from '@solar-icons/react/line-duotone/bill-list';
 import { useState } from 'react';
+import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { useOpenItemsRegister } from '@/hooks/use-settlement-registers';
-import { DialogPresence } from '@/components/ui/dialog';
+import { Dialog, DialogPresence } from '@/components/ui/dialog';
+import { TreasuryRecord } from '@/components/treasury/treasury-summary';
 import { CreateSettlement } from './settlement-entry';
 import { FinanceRowActions } from '@/components/finance-work/finance-row-actions';
 import { Button } from '@/components/ui/button';
@@ -17,7 +19,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
-import { TableDataLink } from '@/components/ui/table-data-link';
+import { TableDataButton, TableDataLink } from '@/components/ui/table-data-link';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -28,10 +30,13 @@ import type { OrderKind } from '@/lib/api/trade-orders';
 
 export function OpenItemsView({ kind }: { kind?: OrderKind }) {
   const { company: { company_id: id }, can } = useCompany();
+  const router = useRouter();
   const scope = kind ? (kind === 'sale' ? 'receipt' : 'payment') : undefined;
   const { directions, result, asOf, query, rows, party, setParty, partyOptions, invoice, setInvoice } =
     useOpenItemsRegister(scope);
   const [creating, setCreating] = useState<(typeof rows)[number]>();
+  const [selectedId, setSelectedId] = useState<string>();
+  const selected = rows.find(row => row.invoice_id === selectedId);
   const canFollowUp = can('reports', 'create');
   const canCreate = can('settlements', 'create');
   const showActions = canCreate || canFollowUp;
@@ -89,10 +94,11 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
               const invoicePath = `${tradeOrderPath(id, kind)}/${row.order_id}/documents/invoice/${row.invoice_id}`;
               return <TR key={`${direction}:${row.invoice_id}`}
                 statistics={{ groups: [direction, row.days_overdue !== null && row.days_overdue > 0 ? 'overdue' : 'other'], amountIrr: row.open_irr, ids: { party: row.counterparty_id } }}
-                detail={row.order_id ? invoicePath : undefined}>
+                detail={row.order_id ? invoicePath : () => setSelectedId(row.invoice_id)}>
                 <TD className="font-medium">{row.counterparty_name}</TD>
                 <TD>{direction === 'receipt' ? 'طلب' : 'بدهی'}</TD>
-                <TD>{row.order_id ? <TableDataLink href={invoicePath}>{row.invoice_reference}</TableDataLink> : <bdi>{row.invoice_reference}</bdi>}</TD>
+                <TD>{row.order_id ? <TableDataLink href={invoicePath}>{row.invoice_reference}</TableDataLink>
+                  : <TableDataButton onClick={() => setSelectedId(row.invoice_id)}>{row.invoice_reference}</TableDataButton>}</TD>
                 <TD>{formatDate(row.invoice_date)}</TD>
                 <TD>{row.due_date ? formatDate(row.due_date) : 'نامشخص'}</TD>
                 <TD>{formatOrderAmount(row.amount_irr)}</TD>
@@ -117,10 +123,35 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
         </Panel>
       </TableToolbarScope>
     </>}
+    {selected && <Dialog open placement="end" title="ماندهٔ صورت‌حساب افتتاحیه" onClose={() => setSelectedId(undefined)}
+      footer={canCreate && <Button onClick={() => { setSelectedId(undefined); setCreating(selected); }}>
+        {selected.direction === 'receipt' ? 'ثبت دریافت' : 'ثبت پرداخت'}
+      </Button>}>
+      <TreasuryRecord embedded label={selected.direction === 'receipt' ? 'طلب باز' : 'بدهی باز'} amount={selected.open_irr}
+        details={[
+          ['مبلغ اولیه', formatOrderAmount(selected.amount_irr)],
+          ['تسویه‌شده', formatOrderAmount(selected.settled_irr)],
+          ['اعتبار', formatOrderAmount(selected.credited_irr)],
+        ]}
+        fields={[
+          ['طرف حساب', selected.counterparty_name, 'person'],
+          ['صورت‌حساب', selected.invoice_reference, 'reference'],
+          ['تاریخ', formatDate(selected.invoice_date), 'date'],
+          ['سررسید', selected.due_date ? formatDate(selected.due_date) : 'نامشخص', 'schedule'],
+          ['گروه سنی', buckets[selected.aging_bucket] ?? selected.aging_bucket, 'status'],
+          ...(selected.currency_code && selected.open_original_amount !== null
+            ? [['ماندهٔ ارزی', `${selected.open_original_amount} ${selected.currency_code}`, 'balance']] as const : []),
+        ]} />
+    </Dialog>}
     <DialogPresence>
       {creating && canCreate && directions.includes(creating.direction) && <CreateSettlement embedded
-        direction={creating.direction} initialParty={creating.counterparty_id} onClose={() => setCreating(undefined)}
-        onCreated={() => setCreating(undefined)} />}
+        direction={creating.direction} initialParty={creating.counterparty_id} initialOrder={creating.order_id ?? undefined}
+        onClose={() => setCreating(undefined)}
+        onCreated={item => {
+          setCreating(undefined);
+          const path = item.direction === 'receipt' ? 'receipts' : 'payments';
+          router.push(`/companies/${id}/treasury/${path}?settlement=${item.id}`);
+        }} />}
     </DialogPresence>
   </>;
 }

@@ -6,25 +6,25 @@ import type { TreasuryCheck } from '@/lib/api/credit-instruments';
 import type { FxRate } from '@/lib/api/fx-rates';
 import { masterApi } from '@/lib/api/master-data';
 import { settlementsApi, type Direction, type Settlement, type SettlementDraft, type SettlementInstrumentKind } from '@/lib/api/settlements';
-import { tradeOrdersApi, type OrderSummary } from '@/lib/api/trade-orders';
 import { formatDate } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { positiveRials, settlementRials } from '@/lib/settlement-amounts';
 import { formatOrderAmount, parseOrderDecimal } from '@/lib/trade-orders';
 import { useFormSubmit, type FieldErrors } from './use-form-submit';
 import { useResource } from './use-resource';
-import { useTradeDraftRequestKey } from './use-trade-orders';
+import { usePartyOrders, useTradeDraftRequestKey } from './use-trade-orders';
 
 type Props = {
   direction: Direction;
   initialParty?: string;
+  initialOrder?: string;
   workspace?: { branch?: string; order?: string };
   initialCheck?: TreasuryCheck;
   onCreated?: (item: Settlement) => void;
   submitDraft?: (body: SettlementDraft) => Promise<void>;
 };
 
-export function useSettlementDraft({ direction, initialParty, initialCheck, onCreated, submitDraft, workspace }: Props) {
+export function useSettlementDraft({ direction, initialParty, initialOrder, initialCheck, onCreated, submitDraft, workspace }: Props) {
   const { company: { company_id: id }, can, access } = useCompany();
   const [date, setDate] = useState(() => {
     const today = journalDateInput();
@@ -33,7 +33,7 @@ export function useSettlementDraft({ direction, initialParty, initialCheck, onCr
   });
   const [party, setParty] = useState(initialCheck?.counterparty_id ?? initialParty ?? '');
   const [selectedBranch, setBranch] = useState<string | undefined>(initialCheck?.branch_id ?? workspace?.branch);
-  const [orderId, setOrderId] = useState(workspace?.order ?? '');
+  const [orderId, setOrderId] = useState(workspace?.order ?? initialOrder ?? '');
   const [instrument, setInstrument] = useState(initialCheck?.id ?? '');
   const [amount, setAmount] = useState(initialCheck?.amount_irr ?? '');
   const [fee, setFee] = useState('');
@@ -69,14 +69,7 @@ export function useSettlementDraft({ direction, initialParty, initialCheck, onCr
     signal => settlementsApi.checks(id, direction, signal));
   const channels = useResource(kind === 'payment_channel' && channelAllowed ? `settlement-channels:${id}` : null,
     signal => settlementsApi.channels(id, signal));
-  const orders = useResource(masterKind && party ? `advance-orders:${id}:${direction}:${party}` : null, async signal => {
-    const matches: OrderSummary[] = [];
-    for (let offset = 0; ; offset += 100) {
-      const page = await tradeOrdersApi.list(id, direction === 'receipt' ? 'sale' : 'purchase', 100, offset, signal);
-      matches.push(...page.filter(row => row.counterparty_id === party));
-      if (page.length < 100) return matches;
-    }
-  });
+  const orders = usePartyOrders(direction === 'receipt' ? 'sale' : 'purchase', masterKind ? party : '');
   const branchOptions = (branches.data ?? []).filter(row => row.is_active && (!branchRequired || access.branch_ids.includes(row.id)))
     .map(row => ({ value: row.id, label: row.name }));
   const activeParties = (parties.data ?? []).filter(row => row.is_active);
@@ -100,7 +93,7 @@ export function useSettlementDraft({ direction, initialParty, initialCheck, onCr
   const feeError = showFee ? bankFeeError(amount, fee, direction) : undefined;
   const resources = [parties, branches, instruments, checks, channels];
   const failure = resources.find(resource => resource.error);
-  const loading = resources.some(resource => resource.loading);
+  const loading = resources.some(resource => resource.loading) || Boolean(orderId && orders.loading);
   const loadingHeader = parties.loading || branches.loading;
 
   function clearInstrument() {
@@ -166,7 +159,7 @@ export function useSettlementDraft({ direction, initialParty, initialCheck, onCr
     changeDate(value: string) {
       setDate(value);
       setRate(null);
-      setOrderId('');
+      if (orderId && !orders.data?.some(row => row.id === orderId && row.order_date <= (journalDateToIso(value) ?? ''))) setOrderId('');
       if (!initialCheck && kind === 'check') clearInstrument();
       form.clearFieldErrors(['settlement_date', 'order', 'settlement_rate_version', 'instrument_id']);
     },

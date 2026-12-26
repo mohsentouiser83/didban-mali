@@ -18,16 +18,23 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { treasuryDocumentLabels } from './cash-operation-types';
 import { wholeRial, useCreditReferences } from './credit-controls';
+import { DocumentEntryLayout } from '@/components/ui/document-entry';
+import { TreasurySummary } from './treasury-summary';
 
 const componentLabels = { principal_irr:'اصل', interest_irr:'سود', penalty_irr:'جریمه' };
 type Component = keyof InstallmentAmounts;
 
-export function CreditEventDialog({ kind, scope, branch, amount, bankId, installment, onClose, onCreated }: {
+export function CreditEventDialog({ kind, scope, branch, amount, bankId, installment, onClose, onCreated, earliestDate, principalCode }: {
   kind: CheckEventKind | CommitmentEventKind; scope: string; branch: string | null; amount: string;
   bankId?: string; installment?: InstallmentRecord; onClose: () => void; onCreated: (record: TreasuryDocument) => void;
+  earliestDate: string;
+  principalCode?: string;
 }) {
   const { company: { company_id: id }, can } = useCompany();
-  const [date, setDate] = useState(journalDateInput);
+  const [date, setDate] = useState(() => {
+    const today = journalDateInput();
+    return earliestDate > (journalDateToIso(today) ?? '') ? journalDateInput(earliestDate) : today;
+  });
   const [reference, setReference] = useState('');
   const [evidence, setEvidence] = useState('');
   const [bank, setBank] = useState(bankId??'');
@@ -36,7 +43,9 @@ export function CreditEventDialog({ kind, scope, branch, amount, bankId, install
   const [penaltyAccount, setPenaltyAccount] = useState('');
   const refs = useCreditReferences(branch??'');
   const chart = useResource(installment && can('chart_of_accounts','view') ? `treasury-chart:${id}` : null,(signal)=>chartApi.accounts(id,{signal}));
-  const accounts = (chart.data??[]).filter(row=>row.is_active&&row.level==='subsidiary'&&/^[348]/.test(row.code)).map(row=>({value:row.id,label:`${row.code} · ${row.title}`}));
+  const accounts = (chart.data ?? [])
+    .filter(row => row.is_active && row.level === 'subsidiary' && /^[348]/.test(row.code) && row.code !== principalCode)
+    .map(row => ({ value: row.id, label: `${row.code} · ${row.title}` }));
   const { busy, reject, fieldErrors, formError, submit } = useFormSubmit('credit-event');
   const key = useTradeDraftRequestKey(), toast = useToast();
   const checkEvent = kind.startsWith('check_');
@@ -45,13 +54,13 @@ export function CreditEventDialog({ kind, scope, branch, amount, bankId, install
 
   async function save() {
     const iso=journalDateToIso(date), errors:Record<string,string>={};
-    if(!iso)errors.document_date='تاریخ معتبر وارد کنید.';
+    if(!iso || iso < earliestDate)errors.document_date='تاریخ عملیات باید در تاریخ سند مبنا یا پس از آن باشد.';
     if(checkEvent&&!bank)errors.instrument_id='حساب بانکی را انتخاب کنید.';
     if(installment){
       for(const field of Object.keys(componentLabels) as Component[]){
         if(!wholeRial(parts[field])||BigInt(parts[field])>BigInt(installment.remaining[field]))errors[field]='مبلغ را در محدوده مانده قسط وارد کنید.';
       }
-      if(!total||total==='0')errors.principal_irr='حداقل یک مبلغ مثبت وارد کنید.';
+      if(validParts && (!wholeRial(total) || total==='0'))errors.principal_irr='جمع پرداخت باید مثبت و حداکثر ۲۴ رقم باشد.';
       if(wholeRial(parts.interest_irr)&&BigInt(parts.interest_irr)>0n&&!interestAccount)errors.interest_account_id='حساب سود را انتخاب کنید.';
       if(wholeRial(parts.penalty_irr)&&BigInt(parts.penalty_irr)>0n&&!penaltyAccount)errors.penalty_account_id='حساب جریمه را انتخاب کنید.';
     }
@@ -64,18 +73,20 @@ export function CreditEventDialog({ kind, scope, branch, amount, bankId, install
     if(row){toast.success('عملیات ثبت اولیه شد.');onCreated(row);}
   }
   return <Dialog open placement="end" title={treasuryDocumentLabels[kind]} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت اولیه</Button>}>
-    <div className="grid gap-4">
+    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ عملیات"
+      summary={<TreasurySummary label="مبلغ عملیات" amount={wholeRial(total) ? total : null} />}>
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       <TextField id="credit-event-document_date" label="تاریخ عملیات (شمسی)" calendar required ltr value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
       {checkEvent&&<SelectField id="credit-event-instrument_id" label="حساب بانکی" required placeholder="انتخاب" value={bank} options={refs.bankOptions} disabled={Boolean(bankId)} onChange={(event)=>setBank(event.target.value)} error={fieldErrors.instrument_id}/>}
       {installment&&<>
-        {(Object.keys(componentLabels) as Component[]).map(field=><AmountField key={field} id={`credit-event-${field}`} label={`${componentLabels[field]} (ریال)`} value={parts[field]} onValueChange={(value)=>setParts(current=>({...current,[field]:value}))} error={fieldErrors[field]} hint={`مانده ${formatOrderAmount(installment.remaining[field])}`}/>)}
+        {(Object.keys(componentLabels) as Component[]).map(field=><AmountField key={field} id={`credit-event-${field}`} label={`${componentLabels[field]} (ریال)`} required value={parts[field]} onValueChange={(value)=>setParts(current=>({...current,[field]:value}))} error={fieldErrors[field]} hint={`مانده ${formatOrderAmount(installment.remaining[field])}`}/>)}
         {wholeRial(parts.interest_irr)&&BigInt(parts.interest_irr)>0n&&<SelectField id="credit-event-interest_account_id" label="حساب سود" required placeholder="انتخاب" value={interestAccount} options={accounts} onChange={(event)=>setInterestAccount(event.target.value)} error={fieldErrors.interest_account_id}/>}
         {wholeRial(parts.penalty_irr)&&BigInt(parts.penalty_irr)>0n&&<SelectField id="credit-event-penalty_account_id" label="حساب جریمه" required placeholder="انتخاب" value={penaltyAccount} options={accounts} onChange={(event)=>setPenaltyAccount(event.target.value)} error={fieldErrors.penalty_account_id}/>}
       </>}
-      <p className="rounded-control border border-border bg-surface p-3 text-sm">مبلغ عملیات <span className="font-medium">{total?formatOrderAmount(total):'—'}</span></p>
       <TextField id="credit-event-reference" label="مرجع عملیات" required maxLength={120} value={reference} onChange={(event)=>setReference(event.target.value)} error={fieldErrors.reference}/>
-      <TextAreaField id="credit-event-evidence" label="مدرک عملیات" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/>
+      <div className="col-span-full"><TextAreaField id="credit-event-evidence" label="مدرک عملیات" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/></div>
       <FormMessage>{formError}</FormMessage>
     </div>
+    </DocumentEntryLayout>
   </Dialog>;
 }

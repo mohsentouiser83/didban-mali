@@ -36,12 +36,12 @@ export function useEvidenceActions(companyId: string, links: EvidenceTarget[]) {
   return { actions, dialog };
 }
 
-export function EvidenceLink({ companyId, path, sourceId, label }: EvidenceTarget & { companyId: string }) {
+export function EvidenceLink({ companyId, path, sourceId, label, variant = 'secondary' }: EvidenceTarget & { companyId: string; variant?: 'secondary' | 'ghost' }) {
   const { actions, dialog } = useEvidenceActions(companyId, [{ path, sourceId, label }]);
   const action = actions[0];
   if (!action) return null;
-  return <>{action.href ? <ButtonLink variant="secondary" href={action.href}>{action.label}</ButtonLink>
-    : <Button variant="secondary" onClick={action.onSelect}>{action.label}</Button>}{dialog}</>;
+  return <>{action.href ? <ButtonLink variant={variant} href={action.href}>{action.label}</ButtonLink>
+    : <Button variant={variant} onClick={action.onSelect}>{action.label}</Button>}{dialog}</>;
 }
 
 export function EvidenceRowActions({ companyId, links, label, actions = [] }: {

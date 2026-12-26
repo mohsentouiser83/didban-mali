@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { DocumentEntryLayout } from '@/components/ui/document-entry';
+import { TreasurySummary } from './treasury-summary';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
@@ -42,7 +44,7 @@ export function CheckbookCreateDialog({ account, initialBranch, onClose, onCreat
   async function save() {
     const errors: Record<string,string> = {};
     if (branchRequired && !branch) errors.branch_id = 'شعبه را انتخاب کنید.';
-    if (!bank) errors.bank_account_id = 'حساب بانکی را انتخاب کنید.';
+    if (!bank || (!account && !bankOptions.some(option => option.value === bank))) errors.bank_account_id = 'حساب بانکی را انتخاب کنید.';
     if (!reference.trim()) errors.reference = 'شناسه دسته‌چک را وارد کنید.';
     if (!validLeaf(first)) errors.first_leaf = 'شماره برگ معتبر وارد کنید.';
     if (!validLeaf(last) || Number(last) < Number(first)) errors.last_leaf = 'شماره برگ آخر باید برابر یا بزرگ‌تر از اول باشد.';
@@ -58,7 +60,7 @@ export function CheckbookCreateDialog({ account, initialBranch, onClose, onCreat
           if (!account) setBank('');
         }} error={fieldErrors.branch_id} />
       {account ? (
-        <TextField id="checkbook-bank_account_id" label="حساب جاری" readOnly value={`${account.name} · ${account.code}`} error={fieldErrors.bank_account_id} />
+        <TextField id="checkbook-bank_account_id" label="حساب جاری" required readOnly value={`${account.name} · ${account.code}`} error={fieldErrors.bank_account_id} />
       ) : (
         <SelectField id="checkbook-bank_account_id" label="حساب جاری" required placeholder="انتخاب" value={bank}
           options={bankOptions} onChange={event => setBank(event.target.value)} error={fieldErrors.bank_account_id} />
@@ -97,7 +99,7 @@ export function CheckCreateDialog({ original, onClose, onCreated }: { original?:
     const instrumentDate = journalDateToIso(date), dueDate = journalDateToIso(due);
     const errors: Record<string,string> = {};
     if (refs.branchRequired && !branch) errors.branch_id = 'شعبه را انتخاب کنید.';
-    if (!party) errors.counterparty_id = 'طرف حساب را انتخاب کنید.';
+    if (!party || (!original && !refs.partyOptions.some(option => option.value === party))) errors.counterparty_id = 'طرف حساب را انتخاب کنید.';
     if (!instrumentDate) errors.instrument_date = 'تاریخ معتبر وارد کنید.';
     if (!dueDate || (instrumentDate && dueDate < instrumentDate)) errors.due_date = 'سررسید باید در تاریخ چک یا پس از آن باشد.';
     if (!positiveRial(amount)) errors.amount_irr = 'مبلغ مثبت ریالی وارد کنید.';
@@ -115,29 +117,37 @@ export function CheckCreateDialog({ original, onClose, onCreated }: { original?:
   }
   return <Dialog open title={original ? 'ثبت چک جایگزین' : 'ثبت چک'} placement="end" onClose={() => { if (!busy) onClose(); }}
     footer={<Button busy={busy} onClick={save}>ثبت چک</Button>}>
-    <div className="grid gap-4">
-
+    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ چک"
+      summary={<TreasurySummary label="مبلغ چک" amount={positiveRial(amount) ? amount : null} />}>
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       {!original && <SelectField id="check-create-direction" label="نوع چک" required disabled={busy} value={direction}
         options={[{ value: 'receipt', label: 'دریافتی' }, { value: 'payment', label: 'پرداختی' }]}
-        onChange={event => setDirection(event.target.value as Direction)} />}
+        onChange={event => {
+          setDirection(event.target.value as Direction);
+          setBook('');
+          setLeaf('');
+        }} />}
       <SelectField id="check-create-branch_id" label="شعبه" required={refs.branchRequired} disabled={Boolean(original)} value={branch} options={refs.branchOptions}
         onChange={(event) => { setBranch(event.target.value); setParty(''); setBook(''); setLeaf(''); }} error={fieldErrors.branch_id} />
       <SelectField id="check-create-counterparty_id" label="طرف حساب" required disabled={Boolean(original)} value={party} placeholder="انتخاب" options={refs.partyOptions} onChange={(event) => setParty(event.target.value)} error={fieldErrors.counterparty_id} />
       {direction === 'payment' && <>
-        <SelectField id="check-create-checkbook_id" label="دسته‌چک" required placeholder="انتخاب" value={book} options={eligibleBooks.map((row) => ({ value: row.id, label: `${row.reference} · ${row.first_leaf} تا ${row.last_leaf}` }))} onChange={(event) => { setBook(event.target.value); setLeaf(''); }} error={fieldErrors.checkbook_id} />
+        <div className="min-w-0 space-y-2">
+          <SelectField id="check-create-checkbook_id" label="دسته‌چک" required placeholder="انتخاب" value={book} options={eligibleBooks.map((row) => ({ value: row.id, label: `${row.reference} · ${row.first_leaf} تا ${row.last_leaf}` }))} onChange={(event) => { setBook(event.target.value); setLeaf(''); }} error={fieldErrors.checkbook_id} />
         {can('checkbooks', 'create') && can('bank_accounts', 'view') && (
           <Button className="justify-self-start" variant="secondary" onClick={() => setBookCreating(true)}>ثبت دسته‌چک</Button>
         )}
+        </div>
         <TextField id="check-create-leaf_number" label="شماره برگ" required ltr inputMode="numeric" value={leaf} onChange={(event) => setLeaf(latinDigits(event.target.value))} error={fieldErrors.leaf_number} />
       </>}
       <TextField id="check-create-instrument_date" label="تاریخ چک (شمسی)" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.instrument_date} />
       <TextField id="check-create-due_date" label="سررسید (شمسی)" calendar required ltr value={due} onChange={(event) => setDue(event.target.value)} error={fieldErrors.due_date} />
       <AmountField id="check-create-amount_irr" label="مبلغ چک (ریال)" required disabled={Boolean(original)} value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr} />
       <TextField id="check-create-reference" label="شناسه چک" required maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} error={fieldErrors.reference} />
-      <TextAreaField id="check-create-evidence" label="مدرک چک" required maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} error={fieldErrors.evidence} />
+      <div className="col-span-full"><TextAreaField id="check-create-evidence" label="مدرک چک" required maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} error={fieldErrors.evidence} /></div>
       {Boolean(refs.parties.error || books.error) && <FormMessage>{errorMessage(refs.parties.error || books.error)}</FormMessage>}
       <FormMessage>{formError}</FormMessage>
     </div>
+    </DocumentEntryLayout>
     <DialogPresence>{bookCreating && <CheckbookCreateDialog initialBranch={branch} onClose={() => setBookCreating(false)} onCreated={(row) => { setBookCreating(false); books.reload(); if (row.branch_id === (branch || null)) { setBook(row.id); setLeaf(''); } }} />}</DialogPresence>
   </Dialog>;
 }

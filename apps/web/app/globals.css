@@ -48,11 +48,13 @@
   --duration-press: 75ms;
   --duration-control: 150ms;
   --duration-content: 180ms;
+  --duration-metric-count: 1100ms;
   --duration-menu: 150ms;
   --duration-menu-exit: 120ms;
   --duration-navigation: 200ms;
   --delay-route-status: 180ms;
   --duration-page: 220ms;
+  --duration-page-exit: 140ms;
   --duration-dialog: 210ms;
   --duration-drawer: 220ms;
   --duration-overlay-exit: 180ms;
@@ -90,7 +92,7 @@
 
   @keyframes page-reveal {
     from {
-      opacity: 0.7;
+      opacity: 0.82;
       translate: 0 8px;
     }
     to {
@@ -122,6 +124,15 @@
 
 @utility motion-link {
   @apply motion-press has-[[data-navigation-pending]]:bg-primary-soft has-[[data-navigation-pending]]:text-primary;
+}
+
+/* Keep the current content readable during a slow navigation. The link or
+   router status can be outside the workspace, including in the sidebar. */
+@utility motion-workspace {
+  @apply motion-safe:transition-opacity motion-navigation;
+  body:has([data-navigation-pending], [data-pending=true]) & {
+    @apply motion-safe:opacity-85 motion-safe:duration-(--duration-page-exit) motion-safe:delay-(--duration-press);
+  }
 }
 
 /* A pending link can disappear with its menu. The root status also follows

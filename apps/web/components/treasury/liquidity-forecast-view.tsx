@@ -25,7 +25,7 @@ import { liquidityApi, type Driver, type Forecast, type ForecastDay, type Projec
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
-import { CashSummary, Coverage, liquidityLabel, liquidityModules, money } from './liquidity-shared';
+import { CashSummary, Coverage, liquidityLabel, liquidityModules, money, MoneyCard, MoneyMetric } from './liquidity-shared';
 
 export function LiquidityForecastView(){
   const iso = useReportDate('as_of');
@@ -68,11 +68,11 @@ function LiquidityForecast({ iso }: { iso: string }) {
   </>;
 }
 function ProjectionPanel({title,projection,onDay,onUnknown,action}:{title:string;projection:Projection;onDay:(day:ForecastDay)=>void;onUnknown:(drivers:Driver[])=>void;action?:React.ReactNode}){
-  const dated=(value:Projection['first_floor_shortfall'])=>value?<>{money(value.amount_irr)}<p className="basis-full text-xs font-normal text-muted">{formatDate(value.day)}</p></>:projection.closing_irr===null?'نامشخص':'—';
+  const dated=(value:Projection['first_floor_shortfall'])=>value?<><MoneyMetric value={value.amount_irr} /><p className="basis-full text-xs font-normal text-muted">{formatDate(value.day)}</p></>:projection.closing_irr===null?'نامشخص':'—';
   return <Panel className="grid gap-4">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{title}</PanelTitle>{action}</div>
     <MetricGrid>
-      <MetricCard label="مانده پایان افق" icon={ChartLineIcon}>{money(projection.closing_irr)}</MetricCard>
+      <MoneyCard label="مانده پایان افق" icon={ChartLineIcon} value={projection.closing_irr} />
       <MetricCard label="کمترین مانده" icon={TrendDownIcon} value={JSON.stringify(projection.lowest_balance)}>{dated(projection.lowest_balance)}</MetricCard>
       <MetricCard label="اولین کسری حداقل عملیاتی" icon={WarningIcon} value={JSON.stringify(projection.first_floor_shortfall)}>{dated(projection.first_floor_shortfall)}</MetricCard>
       <MetricCard label="اولین کسری وجه نقد" icon={WalletIcon} value={JSON.stringify(projection.first_negative_cash)}>{dated(projection.first_negative_cash)}</MetricCard>
@@ -88,7 +88,12 @@ function DriverTable({rows}:{rows:Driver[]}){
 function ScenarioDialog({forecast,onClose,onCompared}:{forecast:Forecast;onClose:()=>void;onCompared:(value:Forecast)=>void}){
   const {company:{company_id:id}}=useCompany();
   const drivers=[...forecast.baseline.days.flatMap(day=>day.drivers),...forecast.baseline.unknown_drivers].filter(driver=>driver.amount_irr!==null);
-  const [name,setName]=useState(''),[driver,setDriver]=useState(''),[date,setDate]=useState(journalDateInput);
+  const [name,setName]=useState(''),[driver,setDriver]=useState('');
+  const [date, setDate] = useState(() => {
+    const next = new Date(forecast.as_of);
+    next.setUTCDate(next.getUTCDate() + 1);
+    return journalDateInput(next.toISOString().slice(0, 10));
+  });
   const {busy,fieldErrors,formError,reject,submit}=useFormSubmit('liquidity-scenario');
   async function compare(){
     const iso=journalDateToIso(date),selected=driver===''?undefined:drivers[Number(driver)],errors:Record<string,string>={};
@@ -100,8 +105,9 @@ function ScenarioDialog({forecast,onClose,onCompared}:{forecast:Forecast;onClose
     if(result)onCompared(result);
   }
   return <Dialog open title="مقایسه سناریوی تغییر تاریخ جریان نقدی" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} disabled={!drivers.length} onClick={compare}>مقایسه</Button>}><div className="grid gap-3">
+    {!drivers.length && <EmptyState title="جریان نقدی با مبلغ مشخص برای مقایسه وجود ندارد." />}
     <TextField id="liquidity-scenario-name" label="نام سناریو" required value={name} onChange={event=>setName(event.target.value)} maxLength={120} error={fieldErrors.name}/>
-    <SelectField id="liquidity-scenario-driver" label="جریان نقدی" placeholder="انتخاب جریان" value={driver} options={drivers.map((row,index)=>({value:String(index),label:`${row.reference} · ${liquidityLabel(row.kind)} · ${money(row.amount_irr)}`}))} onChange={event=>setDriver(event.target.value)} error={fieldErrors.driver}/>
+    <SelectField id="liquidity-scenario-driver" label="جریان نقدی" required placeholder="انتخاب جریان" value={driver} options={drivers.map((row,index)=>({value:String(index),label:`${row.reference} · ${liquidityLabel(row.kind)} · ${money(row.amount_irr)}`}))} onChange={event=>setDriver(event.target.value)} error={fieldErrors.driver}/>
     <TextField id="liquidity-scenario-expected_date" label="تاریخ جدید (شمسی)" calendar required ltr value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.expected_date}/>
     <FormMessage>{formError}</FormMessage>
   </div></Dialog>;

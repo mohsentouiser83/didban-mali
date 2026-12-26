@@ -1,33 +1,28 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
 import { UserRoundedIcon as UserIcon } from '@solar-icons/react/line-duotone/user-rounded';
 import { BoxMinimalisticIcon as WarehouseIcon } from '@solar-icons/react/line-duotone/box-minimalistic';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { TextField, FormMessage } from '@/components/ui/field';
-import { Panel } from '@/components/ui/panel';
+import { LinkedInvoice } from './linked-invoice';
 import { DocumentEntryLayout, DocumentEntryLines } from '@/components/ui/document-entry';
-import { InvoiceLine, InvoiceSummary, type InvoiceLayout } from './invoice-entry';
+import { InvoiceLine, InvoiceSummary, InvoiceTotals, type InvoiceLayout } from './invoice-entry';
 import { ReferenceField } from './reference-field';
-import { SelectField, ViewTabs } from '@/components/ui/selection';
+import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import type { Work } from '@/hooks/use-live-form';
 import { useInvoiceCommands } from '@/hooks/use-invoice-commands';
 import { useInvoiceDraft } from '@/hooks/use-invoice-draft';
-import { useResource } from '@/hooks/use-resource';
 import { orderLineLimit } from '@/hooks/use-trade-orders';
 import { errorMessage } from '@/lib/api/messages';
 import { warehouseLabel } from '@/lib/api/master-data';
-import { tradeDocumentsApi } from '@/lib/api/trade-documents';
-import { tradeOrdersApi, type OrderKind } from '@/lib/api/trade-orders';
-import { formatDate, toPersianDigits } from '@/lib/format';
+import { toPersianDigits } from '@/lib/format';
 import { journalDateToIso } from '@/lib/journal-format';
-import { availableMatchQuantity, tradeDocumentReference } from '@/lib/trade-documents';
 import type { InvoiceType } from '@/lib/trade-navigation';
-import { formatOrderAmount, tradeOrderPath } from '@/lib/trade-orders';
 import { FxRateFields } from './fx-rate-fields';
 import { InvoiceCostFields } from './invoice-cost-fields';
 import { PriceRulePicker } from './price-rule-picker';
@@ -40,54 +35,42 @@ export function DirectInvoiceEditor({ kind, onBusy, layout, workspace }: {
   workspace?: { copy?: Work['copy']; onSaved: (path: string, version: number) => void; onCancel: () => void };
 }) {
   const { can } = useCompany();
+  const [linkedBusy, setLinkedBusy] = useState(false);
+  const onLinkedBusy = useCallback((busy: boolean) => {
+    setLinkedBusy(busy);
+    onBusy(busy);
+  }, [onBusy]);
   const [mode, setMode] = useState<'new' | 'existing'>('new');
+  const [visitedSource, setVisitedSource] = useState(false);
   const draft = useInvoiceDraft(kind, onBusy, workspace);
   const copy = useInvoiceCommands(draft, kind === 'sale', Boolean(workspace), workspace?.copy);
-  const fromMovement = !workspace && kind !== 'quote' && can('inventory', 'view') && can(kind === 'sale' ? 'sales' : 'purchasing', 'view');
-  const tabs = <>
+  const fromMovement = !workspace && kind !== 'quote' && can('inventory', 'view') && can('warehouses', 'view')
+    && can('counterparties', 'view') && can(kind === 'sale' ? 'sales' : 'purchasing', 'view');
+  const linked = fromMovement && mode === 'existing';
+  useLayoutEffect(() => {
+    if (visitedSource) document.getElementById(draft.prefix + '-method')?.focus({ preventScroll: true });
+  }, [draft.prefix, linked, visitedSource]);
+  const tabs = (layout.tabs || fromMovement) && <div className="grid gap-3 sm:grid-cols-2">
     {layout.tabs}
-    {fromMovement && <ViewTabs label="روش ثبت فاکتور" value={mode} disabled={draft.busy}
-      options={[{ value: 'new', label: 'ورود اقلام' }, { value: 'existing', label: kind === 'purchase' ? 'از رسید موجود' : 'از حواله موجود' }]}
-      onChange={setMode} />}
-  </>;
-  if (fromMovement && mode === 'existing') {
-    return <DocumentEntryLayout {...layout} tabs={tabs}><ExistingMovementPicker kind={kind} /></DocumentEntryLayout>;
-  }
+    {fromMovement && <SelectField id={draft.prefix + '-method'} label="روش ورود اقلام" value={mode}
+      disabled={draft.busy || linkedBusy} options={[
+        { value: 'new', label: 'ورود دستی' },
+        { value: 'existing', label: kind === 'purchase' ? 'از رسید موجود' : 'از حواله موجود' },
+      ]} onChange={event => {
+        setVisitedSource(true);
+        setMode(event.target.value === 'existing' ? 'existing' : 'new');
+      }} />}
+  </div>;
   return <>
-    <InvoiceForm kind={kind} draft={draft} layout={{ ...layout, tabs, onCancel: workspace?.onCancel }} />
-    {copy}
+    <div hidden={linked}>
+      <InvoiceForm kind={kind} draft={draft} layout={{ ...layout, tabs: linked ? null : tabs, onCancel: workspace?.onCancel }} />
+      {copy}
+    </div>
+    {fromMovement && visitedSource && <div hidden={!linked}>
+      <LinkedInvoice kind={kind} layout={{ ...layout, tabs: linked ? tabs : null }} initialParty={draft.party}
+        onBusy={onLinkedBusy} busy={linkedBusy} />
+    </div>}
   </>;
-}
-
-function ExistingMovementPicker({kind}:{kind:OrderKind}){
-  const {company:{company_id:id}}=useCompany();
-  const [order,setOrder]=useState(''),[movement,setMovement]=useState('');
-  const [orderPage,setOrderPage]=useState(0),[movementPage,setMovementPage]=useState(0);
-  const size=50;
-  const orders=useResource(`direct-invoice-orders:${id}:${kind}:${orderPage}`,signal=>tradeOrdersApi.list(id,kind,size+1,orderPage*size,signal));
-  const movements=useResource(order?`direct-invoice-movements:${id}:${kind}:${order}:${movementPage}`:null,signal=>tradeDocumentsApi.list({companyId:id,kind,orderId:order,documentType:'movement'},size+1,movementPage*size,signal));
-  const paths=tradeOrderPath(id,kind);
-  const choices=(movements.data??[]).slice(0,size).filter(row=>row.status!=='withdrawn'&&row.lines.some(line=>Boolean(availableMatchQuantity(line))));
-  return <Panel className="space-y-4">
-    {order && (
-      <div className="flex flex-wrap gap-2">
-        {movement?<ButtonLink variant="primary" href={`${paths}/${order}/documents/invoice/new?source_document_id=${encodeURIComponent(movement)}`}>ادامه ثبت فاکتور</ButtonLink>:null}
-        <ButtonLink href={`${paths}/${order}/documents/invoice/new`}>فاکتور از سفارش بدون گردش موجود</ButtonLink>
-      </div>
-    )}
-    {orders.error?<ErrorState message={errorMessage(orders.error)} action={<Button onClick={orders.reload}>تلاش مجدد</Button>}/>:orders.loading?<SkeletonRows/>:<>
-      <div className="flex items-center justify-between gap-2"><Button variant="secondary" disabled={!orderPage} onClick={()=>{setOrderPage(value=>value-1);setOrder('');setMovement('');}}>قبلی</Button><span>صفحه {toPersianDigits(String(orderPage+1))}</span><Button variant="secondary" disabled={(orders.data?.length??0)<=size} onClick={()=>{setOrderPage(value=>value+1);setOrder('');setMovement('');}}>بعدی</Button></div>
-      <SelectField id="direct-invoice-existing-order" label="طرف حساب و سفارش مرتبط" required value={order} placeholder="انتخاب"
-        options={(orders.data??[]).slice(0,size).map(row=>({value:row.id,label:`${row.counterparty_name} · ${formatDate(row.order_date)} · ${formatOrderAmount(row.subtotal_irr)} · ${row.id.slice(0,8)}`}))}
-        onChange={event=>{setOrder(event.target.value);setMovement('');setMovementPage(0);}}/>
-    </>}
-    {order?(movements.error?<ErrorState message={errorMessage(movements.error)} action={<Button onClick={movements.reload}>تلاش مجدد</Button>}/>:movements.loading?<SkeletonRows/>:<>
-      <div className="flex items-center justify-between gap-2"><Button variant="secondary" disabled={!movementPage} onClick={()=>{setMovementPage(value=>value-1);setMovement('');}}>قبلی</Button><span>صفحه {toPersianDigits(String(movementPage+1))}</span><Button variant="secondary" disabled={(movements.data?.length??0)<=size} onClick={()=>{setMovementPage(value=>value+1);setMovement('');}}>بعدی</Button></div>
-      <SelectField id="direct-invoice-existing-movement" label={kind==='purchase'?'رسید خرید':'حواله فروش'} value={movement} required placeholder="انتخاب"
-        options={choices.map(row=>({value:row.id,label:`${tradeDocumentReference(row)} · ${row.status==='posted'?'ثبت قطعی':'پیش‌نویس'}`}))} onChange={event=>setMovement(event.target.value)}/>
-      {!choices.length?<EmptyState title="گردش قابل تطبیق در این صفحه وجود ندارد."/>:null}
-    </>):null}
-  </Panel>;
 }
 
 function InvoiceForm({ kind, draft, layout }: { kind: InvoiceType; draft: ReturnType<typeof useInvoiceDraft>; layout: InvoiceLayout }) {
@@ -117,8 +100,14 @@ function InvoiceForm({ kind, draft, layout }: { kind: InvoiceType; draft: Return
     id: prefix + '-form', busy, submitLabel: quote ? 'ثبت پیش‌فاکتور' : undefined,
     onSubmit: (event: React.FormEvent) => { event.preventDefault(); if (!busy) void draft.save(); },
   };
-  return <DocumentEntryLayout {...layout} form={form}>
-    <InvoiceSummary subtotal={draft.subtotal} currency={currency} date={draft.date} prefix={prefix} quote={quote}
+  const summary = kind === 'purchase'
+    ? <PurchaseVatPreview companyId={id} date={draft.date} lines={lines} currency={currency}
+        allowed={can('tax', 'view')} subtotal={draft.subtotal} costs={draft.costs} />
+    : <InvoiceTotals subtotal={draft.subtotal} currency={currency} quote={quote}>
+        {!quote && <p className="text-xs text-muted">مالیات و مبلغ نهایی در بررسی فاکتور مشخص می‌شود.</p>}
+      </InvoiceTotals>;
+  return <DocumentEntryLayout {...layout} form={form} summary={summary}>
+    <InvoiceSummary date={draft.date} prefix={prefix} quote={quote}
       onDate={draft.changeDate} error={fieldErrors.document_date} disabled={busy}>
       <ReferenceField id={prefix + '-counterparty_id'} icon={<UserIcon size={18} />} label={kind === 'purchase' ? 'تأمین‌کننده' : 'مشتری'} required
         value={draft.party} placeholder="انتخاب" kind="counterparty" records={data.parties}
@@ -150,18 +139,17 @@ function InvoiceForm({ kind, draft, layout }: { kind: InvoiceType; draft: Return
           quantity={line.quantity} price={line.price} currency={currency} errors={fieldErrors} busy={busy}
           onItem={itemId => draft.update(line.key, { itemId })} onQuantity={quantity => draft.update(line.key, { quantity })}
           onPrice={price => draft.update(line.key, { price })} onRemove={lines.length > 1 ? () => draft.removeLine(line.key) : undefined}
+          discount={line.discount}
+          treatment={draft.canBuyAssets && <SelectField id={fieldId + '.treatment'} label="نوع ردیف" value={line.asset ? 'asset' : 'stock'}
+            options={[{ value: 'stock', label: 'کالای انباری' }, { value: 'asset', label: 'دارایی ثابت' }]}
+            disabled={busy} onChange={event => draft.update(line.key, { asset: event.target.value === 'asset' })} />}
           extra={kind === 'purchase' && <AmountField id={fieldId + '.unit_discount'} label={`تخفیف هر واحد (${currency || 'ریال'})`} value={line.discount}
             onValueChange={discount => draft.update(line.key, { discount })} error={fieldErrors[field + '.unit_discount']} disabled={busy} />}>
-          {draft.canBuyAssets && <div className="col-span-full grid gap-3 sm:grid-cols-2">
-            <SelectField id={fieldId + '.treatment'} label="نوع ردیف" value={line.asset ? 'asset' : 'stock'}
-              options={[{ value: 'stock', label: 'کالای انباری' }, { value: 'asset', label: 'دارایی ثابت' }]}
-              disabled={busy} onChange={event => draft.update(line.key, { asset: event.target.value === 'asset' })} />
-            {line.asset && <SelectField id={fieldId + '.asset_category_id'} label="گروه دارایی" required
-              value={line.category} placeholder="انتخاب گروه" disabled={busy || draft.categories.loading}
-              options={(draft.categories.data ?? []).map(row => ({ value: row.id, label: row.name }))}
-              error={fieldErrors[field + '.asset_category_id']} onChange={event => draft.update(line.key, { category: event.target.value })}
-              hint={draft.categories.data?.length === 0 ? 'ابتدا گروه دارایی را در دفتر دارایی‌ها تعریف کنید.' : undefined} />}
-          </div>}
+          {line.asset && <SelectField id={fieldId + '.asset_category_id'} label="گروه دارایی" required
+            value={line.category} placeholder="انتخاب گروه" disabled={busy || draft.categories.loading}
+            options={(draft.categories.data ?? []).map(row => ({ value: row.id, label: row.name }))}
+            error={fieldErrors[field + '.asset_category_id']} onChange={event => draft.update(line.key, { category: event.target.value })}
+            hint={draft.categories.data?.length === 0 ? 'ابتدا گروه دارایی را در دفتر دارایی‌ها تعریف کنید.' : undefined} />}
           {quote && line.itemId && <div className="col-span-full">
             <PriceRulePicker key={line.itemId + ':' + draft.party} itemId={line.itemId}
               fieldId={fieldId + '.price_rule_id'} date={draft.date} quantity={line.quantity} branch={draft.branch}
@@ -172,7 +160,6 @@ function InvoiceForm({ kind, draft, layout }: { kind: InvoiceType; draft: Return
         </InvoiceLine>;
       })}
     </DocumentEntryLines>
-    {kind === 'purchase' && <PurchaseVatPreview companyId={id} date={draft.date} foreign={Boolean(currency)} lines={lines} allowed={can('tax', 'view')} />}
     {draft.hasAssets && Boolean(draft.categories.error) && <ErrorState message={errorMessage(draft.categories.error)}
       action={<Button onClick={draft.categories.reload}>تلاش مجدد</Button>} />}
     {kind === 'purchase' && can('inventory', 'create') && (!draft.hasAssets || draft.costs.length > 0) && <InvoiceCostFields rows={draft.costs} onChange={draft.setCosts}

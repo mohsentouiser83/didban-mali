@@ -14,9 +14,18 @@ import { formatDate } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { documentStatusLabels, treasuryDocumentLabels } from './cash-operation-types';
 
-export function CreditEventPanel({ scope }: { scope: string }) {
+export function useCreditEvents(scope: string) {
   const { company: { company_id: id } } = useCompany();
-  const result = useResource(`credit-events:${id}:${scope}`, (signal)=>treasuryDocumentsApi.forScope(id,scope,signal));
+  return useResource(`credit-events:${id}:${scope}`, (signal)=>treasuryDocumentsApi.forScope(id,scope,signal));
+}
+
+export function CreditEventPanel({ scope }: { scope: string }) {
+  const result = useCreditEvents(scope);
+  return <CreditEventHistory result={result} />;
+}
+
+export function CreditEventHistory({ result }: { result: ReturnType<typeof useCreditEvents> }) {
+  const { company: { company_id: id } } = useCompany();
   return <Panel className="grid gap-3">
     <PanelTitle>سابقهٔ عملیات و اسناد</PanelTitle>
     {result.loading?<SkeletonRows/>:result.error?<ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/>:<Table caption="سابقهٔ عملیات" className="[&_table]:min-w-[550px]" emptyContent={<EmptyState title="عملیاتی ثبت نشده است." />}><THead><tr><TH>مرجع و نوع</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead><tbody>{result.data?.length ? result.data.map((row)=><TR key={row.id} detail={`/companies/${id}/treasury/operations/${row.id}`}>

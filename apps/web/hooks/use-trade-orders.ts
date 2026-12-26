@@ -9,7 +9,7 @@ import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
 import { masterApi } from '@/lib/api/master-data';
-import { tradeOrdersApi, type OrderInput, type OrderKind, type OrderLineInput, type QuantitySource } from '@/lib/api/trade-orders';
+import { tradeOrdersApi, type OrderInput, type OrderKind, type OrderLineInput, type OrderSummary, type QuantitySource } from '@/lib/api/trade-orders';
 import { commercialApi, type PriceRule } from '@/lib/api/commercial';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { orderDraftSubtotal, orderPageSize, parseOrderDecimal, tradeOrderKind, tradeOrderPath } from '@/lib/trade-orders';
@@ -35,9 +35,22 @@ export function useTradeOrderList(kind: OrderKind, page: number) {
 
 export function useTradeOrder(kind: OrderKind, orderId: string) {
   const { company: { company_id: id } } = useCompany();
-  return useResource(`trade-order:${id}:${kind}:${orderId}`, (signal) =>
+  return useResource(orderId ? `trade-order:${id}:${kind}:${orderId}` : null, (signal) =>
     tradeOrdersApi.get(id, kind, orderId, signal),
   );
+}
+
+export function usePartyOrders(kind: OrderKind, party: string | null) {
+  const { company: { company_id: id } } = useCompany();
+  return useResource(party !== '' ? `party-orders:${id}:${kind}:${party ?? 'all'}` : null, async signal => {
+    const matches: OrderSummary[] = [];
+    const size = 100;
+    for (let offset = 0; ; offset += size) {
+      const page = await tradeOrdersApi.list(id, kind, size, offset, signal);
+      matches.push(...page.filter(order => !party || order.counterparty_id === party));
+      if (page.length < size) return matches;
+    }
+  });
 }
 
 export function useTradeOrderBranches(enabled: boolean) {

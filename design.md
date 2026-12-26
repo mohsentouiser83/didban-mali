@@ -59,7 +59,8 @@ This specification is the sole design reference for the Didban Mali user interfa
 | Major section or report title | IRANYekanX | 20 px | 500 |
 | Standard section and chart title | IRANYekanX | 16 px | 500 |
 | Product name in navigation | IRANYekanX | 16 px | 500 |
-| Dashboard and period metric | IRANYekanX | 28 px | 600 |
+| Default dashboard summary | IRANYekanX | 16 px on mobile, 18 px on wider screens | 600 |
+| Other dashboard and period metrics | IRANYekanX | 28 px | 600 |
 | Body text | IRANYekanX | 14 px | 400 |
 | Standard control and action | IRANYekanX | 14 px | 500 |
 | Secondary metadata | IRANYekanX | 12 px | 400 |
@@ -108,6 +109,7 @@ This specification is the sole design reference for the Didban Mali user interfa
 - Use the same press feedback for links, buttons, and menu options. Highlight the pending link and show a loading status at the bottom of the viewport when navigation is still pending after 180 ms. Reveal the destination when it commits. Keep the active tab indicator aligned with its previous selection when a route replaces the strip.
 - Move anchored menus from the trigger side, drawers from their opening edge, and centered dialogs around their center. Synchronize the backdrop with the dialog. Keep an exiting overlay inert until its transition finishes, then restore focus to the opener or its fallback.
 - Keep page transitions, step changes, selections, overlays, and loading-to-data transitions continuous and free of layout shifts. Coordinate simultaneous motion and preserve state across unrelated renders.
+- Keep the workspace at least as tall as the area below its header. During pending navigation, gently dim the current content after 75 ms and keep it readable. Reveal the destination in place and preserve tab focus when changing registers.
 - Use the same motion language for metric card entrances and genuine value changes.
 - Derive progress from actual server events. Use measured progress, actual wait times, and accurate financial figures. Keep the final number readable.
 - During reprocessing, keep the previous valid result visible and mark it as stale. Identify interim data as provisional.
@@ -462,3 +464,7 @@ When running these examples, record accessibility, keyboard, touch, narrow-width
 | December 26, 2026 | Unified motion across shared components. Fade newly inserted surfaces in over 180 ms, use the shared press timing for controls, and reveal changed selections and amounts in place. Keep static feedback for reduced motion. |
 | December 26, 2026 | Refined editable fields across the web application. Use a white background and a green boundary, with primary teal feedback on interaction. |
 | December 26, 2026 | Use a warm neutral backdrop at 16% opacity behind dialogs and drawers to soften the page while keeping its colors readable. |
+| December 26, 2026 | Use a compact, chart-led default workspace when no assigned dashboard is available. Show cash, upcoming balances and work in a single summary row. Plot actual cash movements, check maturities and monthly performance from authorized data, with details on demand. |
+| December 26, 2026 | Compact the default dashboard summary and use a smooth teal line with a fading fill, dashed grid, right value axis and a date and amount marker for daily trends. |
+| December 26, 2026 | Apply the shared daily trend style to line charts across dashboards, reports and previews. Use distinct series colors, show the selected series with its date and exact amount, and keep gaps and isolated points visible. Use horizontal arrows for dates and vertical arrows for series. |
+| December 26, 2026 | Apply the warm light chart style across the visualization catalog. Use the same teal palette, mint value labels, compact Persian legends, dashed grids and right-side axes where applicable. Round exposed bar ends and preserve the geometry of stacks, intervals and comparisons. |

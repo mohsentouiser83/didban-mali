@@ -10,6 +10,11 @@ export type Settlement = {
   number?: string | null;
   id: string; direction: Direction; settlement_date: string; counterparty_id: string; counterparty_name: string; purchase_order_id?:string|null; sales_order_id?:string|null;
   bank_fee_irr: string | null;
+  branch_id: string | null;
+  instrument_kind: SettlementInstrumentKind;
+  instrument_id: string;
+  settlement_rate_version: number | null;
+  settlement_rate_source: string | null;
   instrument_name: string; amount_irr: string; currency_code?:string|null; original_amount?:string|null; settlement_rate_irr?:string|null; reference: string; status: 'unprepared' | 'draft' | 'posted' | 'reversed';
   journal_id: string | null; journal_number: string | null; version: number | null; digest: string | null;
   evidence: string | null; allocated_irr: string | null; advance_irr: string | null; remaining_advance_irr?:string|null; reversal_id: string | null;

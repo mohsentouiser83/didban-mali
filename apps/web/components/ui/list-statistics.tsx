@@ -2,6 +2,7 @@ import type { Icon } from '@solar-icons/react/lib/types';
 import { toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, sumRialAmounts } from '@/lib/journal-format';
 import { MetricCard, MetricGrid } from './metric-card';
+import { MetricNumber } from './metric-number';
 
 export type RowStatistics = {
   groups?: string[];
@@ -46,7 +47,7 @@ export function ListStatistics({ statistics, rows }: { statistics: ListStatistic
           return <MetricCard key={metric.label} label={metric.label} icon={metric.icon} value={value ?? (statistics.loading ? 'loading' : 'missing')}>
             {statistics.loading ? <span aria-hidden className="h-7 w-24 rounded-control bg-field-hover motion-safe:animate-loading" />
               : value === null ? <span className="text-sm text-warning">نامشخص · دادهٔ ناقص</span>
-              : <><bdi className="text-xl wrap-anywhere">{value}</bdi>
+              : <><bdi className="text-xl wrap-anywhere"><MetricNumber value={value} count={metric.kind !== 'sum'} /></bdi>
                 {metric.kind === 'sum' && <span className="text-xs font-normal text-muted">ریال</span>}</>}
           </MetricCard>;
         })}

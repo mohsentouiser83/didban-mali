@@ -49,7 +49,11 @@ function RateConfirmationDialog({currency,date,defaultSource,proposal,onClose,on
   async function save(){
     const normalized=latinDigits(rate.trim()).replace(/٫/g,'.');
     if(manual&&(!/^\d{1,20}(?:\.\d{1,10})?$/.test(normalized)||/^0+(?:\.0+)?$/.test(normalized)))return reject({rate_irr:'نرخ مثبت و معتبر را وارد کنید.'});
-    if(!evidence.trim()||!reason.trim()||(manual&&!source.trim()))return reject({evidence:'منبع، مدرک و دلیل را کامل کنید.'});
+    const errors: Record<string, string> = {};
+    if (manual && !source.trim()) errors.source = 'منبع نرخ را وارد کنید.';
+    if (!evidence.trim()) errors.evidence = 'مدرک نرخ را وارد کنید.';
+    if (!reason.trim()) errors.reason = 'دلیل تأیید را وارد کنید.';
+    if (Object.keys(errors).length) return reject(errors);
     if(!manual&&(!proposal?.proposed_effective_date||!proposal.proposed_version||!proposal.proposed_source))return reject({evidence:'نرخ پیشنهادی در دسترس نیست.'});
     const confirmed=await submit(()=>fxRatesApi.confirm(id,currency,{
       target_date:date,source:manual?source.trim():proposal!.proposed_source!,evidence:evidence.trim(),reason:reason.trim(),
@@ -59,9 +63,9 @@ function RateConfirmationDialog({currency,date,defaultSource,proposal,onClose,on
   }
   return <Dialog open title={manual?'ثبت و تأیید نرخ دستی':'تأیید نرخ پیشنهادی'} onClose={()=>{if(!busy)onClose();}} headerActions={<Button type="button" busy={busy} onClick={()=>void save()}>ثبت تأیید نرخ</Button>}>
     <div className="space-y-3"><p>{currency} · {formatDate(date)}</p>
-      {manual?<><TextField id="confirm-fx-rate-rate_irr" label="نرخ ریالی" required ltr value={rate} onChange={e=>setRate(e.target.value)} error={fieldErrors.rate_irr}/><TextField id="confirm-fx-rate-source" label="منبع نرخ" required value={source} onChange={e=>setSource(e.target.value)} error={fieldErrors.source}/></>:<p>{formatOrderQuantity(proposal!.proposed_rate_irr!)} ریال · {formatDate(proposal!.proposed_effective_date!)} · نسخه {proposal!.proposed_version} · {proposal!.proposed_source}</p>}
-      <TextField id="confirm-fx-rate-evidence" label="مدرک نرخ" required value={evidence} onChange={e=>setEvidence(e.target.value)} error={fieldErrors.evidence}/>
-      <TextField id="confirm-fx-rate-reason" label="دلیل تأیید" required value={reason} onChange={e=>setReason(e.target.value)} error={fieldErrors.reason}/>
+      {manual?<><TextField id="confirm-fx-rate-rate_irr" label="نرخ ریالی" required ltr value={rate} onChange={e=>setRate(e.target.value)} error={fieldErrors.rate_irr}/><TextField id="confirm-fx-rate-source" label="منبع نرخ" required maxLength={120} value={source} onChange={e=>setSource(e.target.value)} error={fieldErrors.source}/></>:<p>{formatOrderQuantity(proposal!.proposed_rate_irr!)} ریال · {formatDate(proposal!.proposed_effective_date!)} · نسخه {proposal!.proposed_version} · {proposal!.proposed_source}</p>}
+      <TextField id="confirm-fx-rate-evidence" label="مدرک نرخ" required maxLength={500} value={evidence} onChange={e=>setEvidence(e.target.value)} error={fieldErrors.evidence}/>
+      <TextField id="confirm-fx-rate-reason" label="دلیل تأیید" required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} error={fieldErrors.reason}/>
       <FormMessage>{formError}</FormMessage>
     </div>
   </Dialog>;

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { DocumentEntryLayout, DocumentEntryLines } from '@/components/ui/document-entry';
+import { TreasurySummary } from './treasury-summary';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { AmountField } from '@/components/ui/amount-field';
@@ -34,21 +36,31 @@ export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:Commitment
   async function save(){
     const iso=journalDateToIso(date),end=journalDateToIso(maturity),errors:Record<string,string>={};
     if(refs.branchRequired&&!branch)errors.branch_id='شعبه را انتخاب کنید.';
-    if(!party)errors.counterparty_id='طرف حساب را انتخاب کنید.';
+    if(!refs.partyOptions.some(option => option.value === party))errors.counterparty_id='طرف حساب را انتخاب کنید.';
     if(!iso)errors.document_date='تاریخ معتبر وارد کنید.';
     if(!end||(iso&&end<iso))errors.maturity_date='تاریخ سررسید معتبر وارد کنید.';
     if(!positiveRial(amount))errors.amount_irr='مبلغ مثبت ریالی وارد کنید.';
     if(!reference.trim())errors.reference='مرجع قرارداد را وارد کنید.';
     if(!evidence.trim())errors.evidence='مدرک قرارداد را وارد کنید.';
-    const installments=rows.map(({due_date,principal_irr,interest_irr,penalty_irr})=>({due_date:journalDateToIso(due_date)??'',principal_irr,interest_irr,penalty_irr}));
+    const installments=rows.map(({due_date,principal_irr,interest_irr,penalty_irr})=>({
+      due_date: journalDateToIso(due_date) ?? '', principal_irr, interest_irr, penalty_irr: penalty_irr || '0',
+    }));
     if(loan){
-      if(!bank)errors.bank_account_id='حساب بانکی را انتخاب کنید.';
+      if(!refs.bankOptions.some(option => option.value === bank))errors.bank_account_id='حساب بانکی را انتخاب کنید.';
       if(!principalTotal||!positiveRial(amount)||BigInt(principalTotal)!==BigInt(amount))errors.installments='جمع اصل اقساط باید برابر مبلغ تسهیلات باشد.';
-      for(const row of installments){
-        if(!row.due_date||!iso||!end||row.due_date<iso||row.due_date>end||![row.principal_irr,row.interest_irr,row.penalty_irr].every(wholeRial)||![row.principal_irr,row.interest_irr,row.penalty_irr].some(positiveRial)){
-          errors.installments='تاریخ و مبالغ همه اقساط را بررسی کنید.';break;
+      installments.forEach((row, index) => {
+        const field = `installments.${index}`;
+        if (!row.due_date || !iso || !end || row.due_date < iso || row.due_date > end) {
+          errors[field + '.due_date'] = 'سررسید قسط باید در بازهٔ قرارداد باشد.';
         }
-      }
+        const parts = ['principal_irr','interest_irr','penalty_irr'] as const;
+        for (const part of parts) {
+          if (!wholeRial(row[part])) errors[field + '.' + part] = 'مبلغ صحیح ریالی وارد کنید.';
+        }
+        if (parts.every(part => wholeRial(row[part])) && !parts.some(part => positiveRial(row[part]))) {
+          errors[field + '.principal_irr'] = 'حداقل یک مبلغ قسط باید مثبت باشد.';
+        }
+      });
     }
     if(Object.keys(errors).length||!iso||!end){reject(errors);return;}
     const body={kind,branch_id:branch||null,counterparty_id:party,document_date:iso,maturity_date:end,amount_irr:amount,reference:reference.trim(),evidence:evidence.trim(),...(loan?{bank_account_id:bank,loan_class:loanClass,installments}:{})};
@@ -56,9 +68,10 @@ export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:Commitment
     if(row){toast.success('تعهد ثبت شد.');onCreated(row);}
   }
   return <Dialog open size="lg" placement="end" title={`ثبت ${commitmentLabels[kind]}`} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت اولیه</Button>}>
-    <div className="grid gap-4">
-
-      <div className="grid gap-3 sm:grid-cols-2">
+    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ تعهد" summary={<TreasurySummary
+      label={loan ? 'اصل تسهیلات' : 'مبلغ ضمانت‌نامه'} amount={positiveRial(amount) ? amount : null}
+      details={loan ? [['جمع اصل اقساط', principalTotal === null ? 'نامشخص' : formatOrderAmount(principalTotal)]] : []} />}>
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
         <SelectField id="commitment-branch_id" label="شعبه" required={refs.branchRequired} value={branch} options={refs.branchOptions} onChange={(event)=>{setBranch(event.target.value);setParty('');setBank('');}} error={fieldErrors.branch_id}/>
         <SelectField id="commitment-counterparty_id" label="طرف حساب" required placeholder="انتخاب" value={party} options={refs.partyOptions} onChange={(event)=>setParty(event.target.value)} error={fieldErrors.counterparty_id}/>
         <TextField id="commitment-document_date" label="تاریخ قرارداد (شمسی)" calendar ltr required value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
@@ -67,22 +80,29 @@ export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:Commitment
         <TextField id="commitment-reference" label="مرجع قرارداد" required maxLength={120} value={reference} onChange={(event)=>setReference(event.target.value)} error={fieldErrors.reference}/>
         {loan&&<>
           <SelectField id="commitment-bank_account_id" label="حساب بانکی" required placeholder="انتخاب" value={bank} options={refs.bankOptions} onChange={(event)=>setBank(event.target.value)} error={fieldErrors.bank_account_id}/>
-          <SelectField id="commitment-loan_class" label="طبقه‌بندی تسهیلات" value={loanClass} options={[{value:'short_term',label:'کوتاه‌مدت'},{value:'long_term',label:'بلند‌مدت'}]} onChange={(event)=>setLoanClass(event.target.value as LoanClass)}/>
+          <SelectField id="commitment-loan_class" label="طبقه‌بندی تسهیلات" required value={loanClass} options={[{value:'short_term',label:'کوتاه‌مدت'},{value:'long_term',label:'بلند‌مدت'}]} onChange={(event)=>setLoanClass(event.target.value as LoanClass)}/>
         </>}
       </div>
       <TextAreaField id="commitment-evidence" label="مدرک قرارداد" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/>
-      {loan&&<section className="grid gap-3">
-        <div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-medium">برنامه اقساط</h3><Button variant="secondary" disabled={rows.length>=240} onClick={add}>افزودن قسط</Button><span className="text-sm text-muted">جمع اصل {principalTotal!==null?formatOrderAmount(principalTotal):'—'}</span></div>
-        {rows.map((row,index)=><div key={row.key} className="rounded-panel border border-border bg-surface p-3 grid gap-3">
-          <div className="flex items-center justify-between"><span className="text-sm font-medium">قسط {toPersianDigits(String(index+1))}</span>{rows.length>1&&<Button variant="ghost" onClick={()=>setRows(current=>current.filter(item=>item.key!==row.key))}>حذف قسط</Button>}</div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <TextField id={index===0?'commitment-installments':`installment-${row.key}-date`} label="سررسید قسط (شمسی)" calendar ltr required value={row.due_date} onChange={(event)=>updateRow(row.key,'due_date',event.target.value)} error={index===0?fieldErrors.installments:undefined}/>
-            {([['principal_irr','اصل'],['interest_irr','سود'],['penalty_irr','جریمه']] as const).map(([field,label])=><AmountField key={field} id={`installment-${row.key}-${field}`} label={`${label} (ریال)`} value={row[field]} onValueChange={(value)=>updateRow(row.key,field,value)}/>)}
+      {loan && <DocumentEntryLines id="commitment-installments" title={`برنامه اقساط (${toPersianDigits(String(rows.length))})`}
+        error={fieldErrors.installments} add={{ label: 'افزودن قسط', disabled: busy || rows.length >= 240, onClick: add }}>
+        {rows.map((row,index) => <li key={row.key} className="grid min-w-0 gap-3 py-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium">قسط {toPersianDigits(String(index+1))}</span>
+            {rows.length > 1 && <Button variant="ghost" disabled={busy} onClick={() => setRows(current => current.filter(item => item.key !== row.key))}>حذف قسط</Button>}
           </div>
-        </div>)}
-
-      </section>}
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+            <TextField id={`commitment-installments.${index}.due_date`} label="سررسید قسط" calendar ltr required
+              value={row.due_date} onChange={event => updateRow(row.key, 'due_date', event.target.value)}
+              error={fieldErrors[`installments.${index}.due_date`]} />
+            {([['principal_irr','اصل'],['interest_irr','سود'],['penalty_irr','جریمه']] as const).map(([field,label]) =>
+              <AmountField key={field} id={`commitment-installments.${index}.${field}`} label={`${label} (ریال)`}
+                required={field !== 'penalty_irr'} value={row[field]} onValueChange={value => updateRow(row.key,field,value)}
+                error={fieldErrors[`installments.${index}.${field}`]} />)}
+          </div>
+        </li>)}
+      </DocumentEntryLines>}
       <FormMessage>{formError}</FormMessage>
-    </div>
+    </DocumentEntryLayout>
   </Dialog>;
 }

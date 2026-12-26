@@ -23,17 +23,19 @@ import type { ListStatistics } from '@/components/ui/list-statistics';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
 import { TableDataLink } from '@/components/ui/table-data-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
-import { useResource } from '@/hooks/use-resource';
+import { useResource, type Resource } from '@/hooks/use-resource';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useToast } from '@/components/ui/toast';
 import { accessApi } from '@/lib/api/access';
 import { masterApi, type Currency } from '@/lib/api/master-data';
-import { fxRatesApi, revaluationApi, type RevaluationKind } from '@/lib/api/fx-rates';
+import { fxRatesApi, revaluationApi, type FxRate, type RevaluationKind } from '@/lib/api/fx-rates';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
-import { formatOrderAmount } from '@/lib/trade-orders';
+import { formatOrderAmount, parseOrderDecimal } from '@/lib/trade-orders';
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
+import { TreasuryRecord, TreasurySummary } from './treasury-summary';
+import { DocumentEntryLayout } from '@/components/ui/document-entry';
 import type { Journal } from '@/lib/api/journals';
 
 function revaluationRow(row: { currency_code: string; before_irr: string; after_irr: string }) {
@@ -51,6 +53,12 @@ const instrumentViewModules=['treasury','journals','bank_accounts','cashboxes'];
 
 export function ExchangeView(){
   const {company:{company_id:id},can}=useCompany();
+  const canViewRates = can('company_settings', 'view');
+  const [section, setSection] = useState(canViewRates ? 'rates' : 'revaluation');
+  const [creating, setCreating] = useState(false);
+  const currencies = useResource(canViewRates ? `currencies:${id}` : null, signal => masterApi.currencies(id, signal));
+  const rates = useResource(canViewRates ? `fx-rates:${id}` : null, signal => fxRatesApi.listAll(id, signal));
+  const rateOptions = (currencies.data ?? []).filter(row => row.code !== 'IRR');
   const options=[...(invoiceViewModules.every(module=>can(module,'view'))?[{value:'invoices',label:'مانده فاکتور‌های ارزی'}]:[]),...(instrumentViewModules.every(module=>can(module,'view'))?[{value:'instruments',label:'بانک و صندوق ارزی'}]:[])];
   const [kind,setKind]=useState<RevaluationKind>((options[0]?.value??'invoices') as RevaluationKind),[date,setDate]=useState(journalDateInput),[branch,setBranch]=useState(''),[draft,setDraft]=useState<Journal|null>(null);
   const iso=journalDateToIso(date);
@@ -76,15 +84,17 @@ export function ExchangeView(){
   }
   function change(){setDraft(null);clearErrors();}
   return <>
-    <PageHeader title="ارز و تسعیر مانده‌ها" icon={<CurrencyCircleDollarIcon size={24}/>}/>
+    <PageHeader title="ارز و تسعیر مانده‌ها" icon={<CurrencyCircleDollarIcon size={24}/>}
+      actions={section === 'rates' && canViewRates && can('company_settings', 'edit') && rateOptions.length > 0
+        ? <Button onClick={() => setCreating(true)}>ثبت نرخ</Button> : undefined}/>
     <TreasuryRegisterNavigation current="exchange" />
-    <SectionTabs label="عملیات ارز" sections={[
-      { value: "rates", label: "نرخ ارز", content: can('company_settings','view')&&<RatesPanel/> },
+    <SectionTabs label="عملیات ارز" value={section} onChange={setSection} sections={[
+      { value: "rates", label: "نرخ ارز", content: canViewRates && <RatesPanel rates={rates} currencies={currencies}/> },
       { value: "revaluation", label: "تسعیر مانده‌ها", content: options.length>0&&<Panel className="grid gap-4">
         <PanelTitle>تسعیر مانده ارزی در تاریخ پایان دوره</PanelTitle>
         <div className="grid gap-3 sm:grid-cols-3">
         <ViewTabs className="sm:col-span-full" label="نوع مانده" value={kind} options={options} onChange={value=>{setKind(value as RevaluationKind);change();}}/>
-        <TextField id="fx-revaluation-date" label="تاریخ مبنا (شمسی)" calendar ltr value={date} onChange={event=>{setDate(event.target.value);change();}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
+        <TextField id="fx-revaluation-date" label="تاریخ مبنا (شمسی)" calendar required ltr value={date} onChange={event=>{setDate(event.target.value);change();}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
         {branches.data?.length?<SelectField id="fx-revaluation-branch" label="شعبه" value={branch} options={[{value:'',label:'شعبه مرکزی'},...branches.data.map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setBranch(event.target.value);change();}}/>:null}
         </div>
         <TabContent value={kind} className="grid gap-4">{preview.loading?<SkeletonRows/>:preview.error?<ErrorState message={errorMessage(preview.error)} action={<Button onClick={preview.reload}>تلاش مجدد</Button>}/>:preview.data&&<>
@@ -98,25 +108,36 @@ export function ExchangeView(){
         {draft&&<div className="grid gap-3 rounded-panel border border-border bg-surface p-4"><h3 className="font-medium">پیش‌نویس سند تسعیر</h3><JournalPostingReview journal={draft}/></div>}
         </TabContent></Panel> }
     ]}/>
+    <DialogPresence>{creating && <RateCreateDialog currencies={rateOptions} onClose={() => setCreating(false)}
+      onSaved={() => { setCreating(false); rates.reload(); }} />}</DialogPresence>
   </>;
 }
 
-function RatesPanel(){
-  const {company:{company_id:id},can}=useCompany();
-  const currencies=useResource(`currencies:${id}`,(signal)=>masterApi.currencies(id,signal));
-  const [creating,setCreating]=useState(false);
-  const rates=useResource(`fx-rates:${id}`,signal=>fxRatesApi.listAll(id,signal));
-  const options=(currencies.data??[]).filter(row=>row.code!=='IRR');
+function RatesPanel({ rates, currencies }: {
+  rates: Resource<FxRate[]>;
+  currencies: Resource<Currency[]>;
+}){
+  const {company:{company_id:id}}=useCompany();
+  const [selected, setSelected] = useState<(NonNullable<typeof rates.data>)[number]>();
   return <Panel className="grid gap-3">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>نرخ‌های ثبت‌شده ارز</PanelTitle><ButtonLink href={`/companies/${id}/settings/currencies`}>تعریف ارز و منبع نرخ</ButtonLink>{options.length>0&&can('company_settings','edit')&&<Button onClick={()=>setCreating(true)}>ثبت نرخ</Button>}</div>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>نرخ‌های ثبت‌شده ارز</PanelTitle><ButtonLink href={`/companies/${id}/settings/currencies`}>تعریف ارز و منبع نرخ</ButtonLink></div>
     {rates.loading||currencies.loading?<SkeletonRows/>:rates.error?<ErrorState message={errorMessage(rates.error)} action={<Button onClick={rates.reload}>تلاش مجدد</Button>}/>:currencies.error?<ErrorState message={errorMessage(currencies.error)} action={<Button onClick={currencies.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="سوابق نرخ ارز"
         statistics={{ metrics: [
           { label: 'تعداد نرخ‌ها', kind: 'count', icon: ChartLineIcon },
           { label: 'ارزهای متمایز', kind: 'distinct', icon: CurrencyCircleDollarIcon, by: 'currency' },
           { label: 'منابع نرخ', kind: 'distinct', icon: GlobeIcon, by: 'source' },
           { label: 'تاریخ‌های اثر', kind: 'distinct', icon: CalendarDotsIcon, by: 'date' },
-        ] }}><THead><tr><TH type="options">ارز</TH><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data?.map(row=><TR key={`${row.currency_code}:${row.effective_date}:${row.version}`} statistics={{ ids: { currency: row.currency_code, source: row.source, date: row.effective_date } }}><TD>{row.currency_code}</TD><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
-    <DialogPresence>{creating&&<RateCreateDialog currencies={options} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);rates.reload();}}/>}</DialogPresence>
+        ] }}><THead><tr><TH type="options">ارز</TH><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data?.map(row=><TR key={`${row.currency_code}:${row.effective_date}:${row.version}`} detail={() => setSelected(row)} statistics={{ ids: { currency: row.currency_code, source: row.source, date: row.effective_date } }}><TD><Button variant="ghost" onClick={() => setSelected(row)}>{row.currency_code}</Button></TD><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
+    {selected && <Dialog open placement="end" title="جزئیات نرخ ارز" onClose={() => setSelected(undefined)}>
+      <TreasuryRecord embedded label="نرخ تبدیل به ریال" amount={selected.rate_irr} fields={[
+        ['ارز', selected.currency_code, 'type'],
+        ['تاریخ اثر', formatDate(selected.effective_date), 'date'],
+        ['نسخه', toPersianDigits(String(selected.version)), 'version'],
+        ['منبع نرخ', selected.source, 'source'],
+        ['مدرک نرخ', selected.source_evidence, 'evidence'],
+        ...(selected.reason ? [['دلیل ثبت', selected.reason, 'note'] as const] : []),
+      ]} />
+    </Dialog>}
   </Panel>;
 }
 
@@ -125,24 +146,29 @@ function RateCreateDialog({currencies,onClose,onSaved}:{currencies:Currency[];on
   const [currency,setCurrency]=useState('');
   const [date,setDate]=useState(journalDateInput),[rate,setRate]=useState(''),[source,setSource]=useState(''),[evidence,setEvidence]=useState(''),[reason,setReason]=useState('');
   const {busy,fieldErrors,formError,reject,submit}=useFormSubmit('rate-create'),toast=useToast();
+  const manual = Boolean(currency && source.trim() && source.trim() !== currencies.find(row => row.code === currency)?.default_rate_source);
+  const value = parseOrderDecimal(rate, true);
   async function save(){
     const iso=journalDateToIso(date),errors:Record<string,string>={};
     if(!currency)errors.currency='ارز را انتخاب کنید.';
     if(!iso)errors.effective_date='تاریخ معتبر وارد کنید.';
-    if(!/^\d{1,20}(?:\.\d{1,10})?$/.test(rate)||!/[1-9]/.test(rate))errors.rate_irr='نرخ مثبت معتبر وارد کنید.';
+    if(!value || value === '0')errors.rate_irr='نرخ مثبت معتبر وارد کنید.';
     if(!source.trim())errors.source='منبع نرخ را وارد کنید.';
     if(!evidence.trim())errors.source_evidence='مدرک نرخ را وارد کنید.';
-    if(!iso||Object.keys(errors).length){reject(errors);return;}
-    const result=await submit(()=>fxRatesApi.create(id,currency,{effective_date:iso,rate_irr:rate,source:source.trim(),source_evidence:evidence.trim(),reason:reason.trim()||null}));
+    if(manual && !reason.trim())errors.reason='علت استفاده از منبع غیرپیش‌فرض را وارد کنید.';
+    if(!iso || !value || Object.keys(errors).length){reject(errors);return;}
+    const result=await submit(()=>fxRatesApi.create(id,currency,{effective_date:iso,rate_irr:value,source:source.trim(),source_evidence:evidence.trim(),reason:reason.trim()||null}));
     if(result){toast.success('نسخه نرخ ثبت شد.');onSaved();}
   }
-  return <Dialog open title="ثبت نرخ ارز" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت نرخ</Button>}><div className="grid gap-3">
+  return <Dialog open title="ثبت نرخ ارز" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت نرخ</Button>}>
+    <DocumentEntryLayout embedded summaryLabel="خلاصهٔ نرخ" summary={<TreasurySummary label="نرخ تبدیل به ریال" amount={value && value !== '0' ? value : null} />}>
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
     <SelectField id="rate-create-currency" label="ارز" required value={currency} placeholder="انتخاب ارز" options={currencies.map(row=>({value:row.code,label:`${row.name} · ${row.code}`}))} onChange={event=>{setCurrency(event.target.value);setSource(currencies.find(row=>row.code===event.target.value)?.default_rate_source??'');}} error={fieldErrors.currency}/>
     <TextField id="rate-create-effective_date" label="تاریخ اثر (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.effective_date}/>
     <AmountField id="rate-create-rate_irr" label="نرخ تبدیل به ریال" required value={rate} onValueChange={setRate} error={fieldErrors.rate_irr}/>
     <TextField id="rate-create-source" label="منبع" required value={source} maxLength={120} onChange={event=>setSource(event.target.value)} error={fieldErrors.source}/>
     <TextAreaField id="rate-create-source_evidence" label="مدرک نرخ" required value={evidence} maxLength={500} onChange={event=>setEvidence(event.target.value)} error={fieldErrors.source_evidence}/>
-    <TextAreaField id="rate-create-reason" label="علت نرخ دستی یا اصلاح" value={reason} maxLength={500} onChange={event=>setReason(event.target.value)} error={fieldErrors.reason}/>
+    <TextAreaField id="rate-create-reason" label="علت نرخ دستی یا اصلاح" required={manual} value={reason} maxLength={500} onChange={event=>setReason(event.target.value)} error={fieldErrors.reason}/>
     <FormMessage>{formError}</FormMessage>
-  </div></Dialog>;
+  </div></DocumentEntryLayout></Dialog>;
 }

@@ -102,11 +102,11 @@ function initialLines(order:Order, source:TradeDocument|null|undefined, invoice:
   return rows.size?[...rows.values()]:[emptyLine(0)];
 }
 
-export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, listPage: number, initialSource?:TradeDocument|null) {
+export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, listPage: number, initialSource?:TradeDocument|null, prefix = 'trade-document') {
   const invoice = scope.documentType === 'invoice';
   const router = useRouter();
   const toast = useToast();
-  const { busy, fieldErrors, formError, submit, reject, clearErrors } = useFormSubmit('trade-document');
+  const { busy, fieldErrors, formError, submit, reject, clearErrors } = useFormSubmit(prefix);
   const [date, setDateValue] = useState(journalDateInput);
   const [currency,setCurrencyValue]=useState('');
   const [rate,setRate]=useState<FxRate|null>(null);
@@ -114,6 +114,7 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   function setCurrency(value:string){setCurrencyValue(value);setRate(null);setLines(current=>current.map(line=>({...line,unit_price_irr:''})));}
   const [warehouse, setWarehouse] = useState(initialSource?.warehouse_id??'');
   const [lines, setLines] = useState(() => initialLines(order,initialSource,invoice));
+  const [initial] = useState(() => ({ date, warehouse, lines }));
   const [costs,setCosts]=useState<InvoiceCostDraft[]>([]);
   const nextKey = useRef(lines.length+lines.reduce((count,row)=>count+row.matches.length,0)+1);
   const requestKey = useTradeDraftRequestKey();
@@ -137,13 +138,13 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   function addLine() {
     const key = nextKey.current++;
     setLines((current) => [...current, emptyLine(key)]);
-    window.setTimeout(() => document.getElementById(`trade-document-lines.${lines.length}.order_line_id`)?.focus(), 0);
+    window.setTimeout(() => document.getElementById(`${prefix}-lines.${lines.length}.order_line_id`)?.focus(), 0);
   }
 
   function removeLine(index: number) {
     clearErrors();
     const adjacent = index + 1 < lines.length ? index + 1 : index - 1;
-    document.getElementById(`trade-document-lines.${adjacent}.order_line_id`)?.focus();
+    document.getElementById(`${prefix}-lines.${adjacent}.order_line_id`)?.focus();
     setLines((current) => current.filter((_, position) => position !== index));
   }
 
@@ -151,7 +152,7 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
     const key = nextKey.current++;
     const nextIndex = lines[index].matches.length;
     updateLine(index, (line) => ({ ...line, matches: [...line.matches, { key, document_line_id: '', quantity: '' }] }));
-    window.setTimeout(() => document.getElementById(`trade-document-lines.${index}.matches.${nextIndex}.document_line_id`)?.focus(), 0);
+    window.setTimeout(() => document.getElementById(`${prefix}-lines.${index}.matches.${nextIndex}.document_line_id`)?.focus(), 0);
   }
 
   function updateMatch(index: number, matchIndex: number, field: keyof TradeDocumentMatch, value: string) {
@@ -162,7 +163,7 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
 
   function removeMatch(index: number, matchIndex: number) {
     clearErrors();
-    document.getElementById(`trade-document-lines.${index}.order_line_id`)?.focus();
+    document.getElementById(`${prefix}-lines.${index}.order_line_id`)?.focus();
     updateLine(index, (line) => ({ ...line, matches: line.matches.filter((_, position) => position !== matchIndex) }));
   }
 
@@ -191,7 +192,8 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   }
 
   return {
-    date, setDate, currency,setCurrency,rate,setRate,costs,setCosts,warehouse, chooseWarehouse, lines, updateLine, chooseOrderLine, addLine, removeLine,
+    edited: initial.lines !== lines || initial.date !== date || initial.warehouse !== warehouse,
+    prefix, date, setDate, currency,setCurrency,rate,setRate,costs,setCosts,warehouse, chooseWarehouse, lines, updateLine, chooseOrderLine, addLine, removeLine,
     addMatch, updateMatch, removeMatch, onSubmit, busy, fieldErrors, formError,
     subtotal: invoice && lines.every(line => line.order_line_id && (!currency || parseOrderDecimal(line.unit_price_irr) !== '0'))
       ? orderDraftSubtotal(lines) : null,
