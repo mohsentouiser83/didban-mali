@@ -141,6 +141,23 @@ def _post_impairment(books: Books, path: str, review: dict) -> dict:
     return result
 
 
+def _assert_asset_posting(books: Books, draft: dict, module: str, asset_id: str) -> None:
+    journal = draft["journal"]
+    summary = next(
+        row for row in _ok(books.manager.get(f"{books.base}/journals/summaries"))
+        if row["id"] == journal["id"]
+    )
+    assert summary["can_post"] and journal["can_post"]
+    assert summary["asset_posting"] == journal["asset_posting"] == {
+        "module": module, "asset_id": asset_id,
+        "fiscal_year": draft.get("quote", {}).get("fiscal_year"),
+        "month": draft.get("quote", {}).get("month"),
+    }
+    assert (summary["version"], summary["digest"]) == (journal["version"], journal["digest"])
+    owner = _ok(books.owner.get(f"{books.base}/journals/{journal['id']}"))
+    assert not owner["can_post"] and owner["asset_posting"] is None
+
+
 def test_asset_impairment_rebases_monthly_depreciation_and_reversal_caps_recovery(books: Books):
     post_zero_opening(books)
     manager = books.manager
@@ -158,6 +175,7 @@ def test_asset_impairment_rebases_monthly_depreciation_and_reversal_caps_recover
     }
     key = {"Idempotency-Key": "initial-assessment"}
     review = _created(manager.post(assessments, headers=key, json=loss))
+    _assert_asset_posting(books, review, "asset_impairment", asset["id"])
     assert (review["carrying_before_irr"], review["change_irr"]) == ("8875", "3875")
     assert _post(books, review["journal"]).status_code == 409
     assert books.owner.post(
@@ -221,6 +239,7 @@ def test_fixed_asset_cash_sale_derecognizes_cost_and_posts_the_realized_gain(boo
         "instrument_kind": "cash_box", "instrument_id": books.cash_box_id,
     }))
     [sale] = _ok(client.get(sales))
+    _assert_asset_posting(books, draft, "asset_retirement", asset["id"])
     assert (sale["asset_id"], sale["status"], sale["proceeds_irr"]) == (
         asset["id"], "draft", "13000",
     )
@@ -279,6 +298,7 @@ def test_depreciation_starts_at_commissioning_and_posts_exactly_once(books: Book
     assert manager.put(month_two, json={"version": None}).status_code == 409
 
     monthly = _ok(manager.put(month_one, json={"version": None}))
+    _assert_asset_posting(books, monthly, "asset_depreciation", asset["id"])
     assert monthly["quote"] == quote
     assert _post(books, monthly["journal"]).status_code == 409
     approved = _ok(manager.post(f"{month_one}/post", json=_approval(monthly)))

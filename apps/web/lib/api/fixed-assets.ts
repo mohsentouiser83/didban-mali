@@ -52,7 +52,8 @@ export type AssetSale = {
 const root=(id:string)=>`/api/companies/${id}/fixed-assets`;
 const asset=(id:string,record:string)=>`${root(id)}/${record}`;
 const period=(id:string,record:string,year:number,month:number)=>`${asset(id,record)}/depreciation/${year}/${month}`;
-const approval=(journal:Journal)=>({version:journal.version,digest:journal.digest});
+type Approval = Pick<Journal, 'id' | 'version' | 'digest'>;
+const approval=(journal:Approval)=>({version:journal.version,digest:journal.digest});
 async function all<T>(path:string,signal?:AbortSignal,filters?:URLSearchParams):Promise<T[]> {
   const result:T[]=[];
   for(let offset=0;;offset+=100){const rows=await apiRequest<T[]>(`${path}?limit=100&offset=${offset}${filters ? '&' + filters : ''}`,{signal});result.push(...rows);if(rows.length<100)return result;}
@@ -81,12 +82,12 @@ export const fixedAssetsApi={
   preview:(id:string,record:string,year:number,month:number,signal?:AbortSignal)=>apiRequest<DepreciationQuote>(`${period(id,record,year,month)}/preview`,{signal}),
   depreciation:(id:string,record:string,year:number,month:number,signal?:AbortSignal)=>apiRequest<Depreciation>(period(id,record,year,month),{signal}),
   prepareDepreciation:(id:string,record:string,year:number,month:number,version:number|null)=>apiRequest<Depreciation>(period(id,record,year,month),{method:'PUT',body:{version}}),
-  postDepreciation:(id:string,record:string,year:number,month:number,journal:Journal)=>apiRequest<Depreciation>(`${period(id,record,year,month)}/post`,{method:'POST',body:approval(journal)}),
+  postDepreciation:(id:string,record:string,year:number,month:number,journal:Approval)=>apiRequest<Depreciation>(`${period(id,record,year,month)}/post`,{method:'POST',body:approval(journal)}),
   retirement:(id:string,record:string,signal?:AbortSignal)=>apiRequest<Retirement>(`${asset(id,record)}/retirement`,{signal}),
   prepareRetirement:(id:string,record:string,body:RetirementInput)=>apiRequest<Retirement>(`${asset(id,record)}/retirement`,{method:'PUT',body}),
-  postRetirement:(id:string,record:string,journal:Journal)=>apiRequest<Retirement>(`${asset(id,record)}/retirement/post`,{method:'POST',body:approval(journal)}),
+  postRetirement:(id:string,record:string,journal:Approval)=>apiRequest<Retirement>(`${asset(id,record)}/retirement/post`,{method:'POST',body:approval(journal)}),
   impairments:(id:string,record:string,signal?:AbortSignal)=>all<Impairment>(`${asset(id,record)}/impairments`,signal),
   prepareImpairment:(id:string,record:string,body:ImpairmentInput,key:string)=>apiRequest<Impairment>(`${asset(id,record)}/impairments`,{method:'POST',body,headers:{'Idempotency-Key':key}}),
   impairment:(id:string,record:string,journal:string,signal?:AbortSignal)=>apiRequest<Impairment>(`${asset(id,record)}/impairments/${journal}`,{signal}),
-  postImpairment:(id:string,record:string,journal:Journal)=>apiRequest<Impairment>(`${asset(id,record)}/impairments/${journal.id}/post`,{method:'POST',body:approval(journal)}),
+  postImpairment:(id:string,record:string,journal:Approval)=>apiRequest<Impairment>(`${asset(id,record)}/impairments/${journal.id}/post`,{method:'POST',body:approval(journal)}),
 };

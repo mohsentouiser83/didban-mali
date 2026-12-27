@@ -2471,6 +2471,52 @@
         "title": "AssetOut",
         "type": "object"
       },
+      "AssetPosting": {
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "fiscal_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year"
+          },
+          "module": {
+            "enum": [
+              "asset_depreciation",
+              "asset_impairment",
+              "asset_retirement"
+            ],
+            "title": "Module",
+            "type": "string"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          }
+        },
+        "required": [
+          "module",
+          "asset_id"
+        ],
+        "title": "AssetPosting",
+        "type": "object"
+      },
       "AssetRequest": {
         "additionalProperties": false,
         "properties": {
@@ -15366,6 +15412,16 @@
               }
             ]
           },
+          "asset_posting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetPosting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "branch_id": {
             "anyOf": [
               {
@@ -15381,6 +15437,10 @@
           "branch_inventory_transfer": {
             "default": false,
             "title": "Branch Inventory Transfer",
+            "type": "boolean"
+          },
+          "can_post": {
+            "title": "Can Post",
             "type": "boolean"
           },
           "correction_reason": {
@@ -15817,6 +15877,8 @@
           "number",
           "version",
           "digest",
+          "can_post",
+          "asset_posting",
           "status",
           "kind",
           "document_date",
@@ -15940,12 +16002,30 @@
       },
       "JournalSummary": {
         "properties": {
+          "asset_posting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetPosting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_post": {
+            "title": "Can Post",
+            "type": "boolean"
+          },
           "detail_labels": {
             "items": {
               "type": "string"
             },
             "title": "Detail Labels",
             "type": "array"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
           },
           "display_unit": {
             "title": "Display Unit",
@@ -15991,6 +16071,10 @@
           "total_debit_irr": {
             "title": "Total Debit Irr",
             "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -16002,7 +16086,11 @@
           "document_date",
           "display_unit",
           "total_debit_irr",
-          "detail_labels"
+          "detail_labels",
+          "version",
+          "digest",
+          "can_post",
+          "asset_posting"
         ],
         "title": "JournalSummary",
         "type": "object"

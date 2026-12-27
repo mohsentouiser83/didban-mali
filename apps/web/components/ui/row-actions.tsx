@@ -56,7 +56,12 @@ function defaultActionIcon(action: RowAction) {
 const GAP = 4;
 const EDGE = 8;
 
-export function RowActions({ label, actions, triggerId }: { label: string; actions: RowAction[]; triggerId?: string }) {
+export function RowActions({ label, actions, triggerId, trigger }: {
+  label: string;
+  actions: RowAction[];
+  triggerId?: string;
+  trigger?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -145,7 +150,8 @@ export function RowActions({ label, actions, triggerId }: { label: string; actio
         aria-controls={open ? menuId : undefined}
         disabled={actions.every(action => action.disabled || action.busy)}
         aria-busy={actions.some(action => action.busy) || undefined}
-        className={buttonClasses('ghost', 'size-7 min-h-7 min-w-7 px-0 text-foreground hover:bg-transparent hover:text-primary focus-visible:ring-2 focus-visible:ring-primary max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11')}
+        className={trigger ? buttonClasses('secondary', 'gap-1.5 whitespace-nowrap px-2 focus-visible:outline-surface')
+          : buttonClasses('ghost', 'size-7 min-h-7 min-w-7 px-0 text-foreground hover:bg-transparent hover:text-primary focus-visible:ring-2 focus-visible:ring-primary max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11')}
         onClick={() => (open ? close(false) : setOpen(true))}
         onKeyDown={(event) => {
           if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -154,7 +160,7 @@ export function RowActions({ label, actions, triggerId }: { label: string; actio
           }
         }}
       >
-        {actions.some(action => action.busy) ? <CircleNotchIcon size={16} aria-hidden className="motion-safe:animate-spin" /> : <DotsThreeIcon size={16} aria-hidden />}
+        {actions.some(action => action.busy) ? <CircleNotchIcon size={16} aria-hidden className="motion-safe:animate-spin" /> : trigger ?? <DotsThreeIcon size={16} aria-hidden />}
       </button>
       <div
         ref={menuRef}

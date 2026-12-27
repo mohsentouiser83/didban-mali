@@ -73,29 +73,30 @@ function TableContent({ caption, children, className, stickyFirstColumn = false,
   }) : [];
   const selection = useTableSelection(selectable, JSON.stringify([company?.userId, company?.company.company_id, pathname, caption]), onBatchComplete);
   const pinnedColumn = selectable.length
-    ? '[&_thead_th:nth-child(2)]:sticky [&_thead_th:nth-child(2)]:start-11 [&_thead_th:nth-child(2)]:bg-primary [&_tbody_tr>:nth-child(2)]:sticky [&_tbody_tr>:nth-child(2)]:start-11 [&_tbody_tr>:nth-child(2)]:bg-surface'
+    ? '[&_thead_th:nth-child(2)]:sticky [&_thead_th:nth-child(2)]:start-(--selection-width) [&_thead_th:nth-child(2)]:bg-primary [&_tbody_tr>:nth-child(2)]:sticky [&_tbody_tr>:nth-child(2)]:start-(--selection-width) [&_tbody_tr>:nth-child(2)]:bg-surface'
     : '[&_thead_th:first-child]:sticky [&_thead_th:first-child]:start-0 [&_thead_th:first-child]:bg-primary [&_tbody_tr>:first-child]:sticky [&_tbody_tr>:first-child]:start-0 [&_tbody_tr>:first-child]:bg-surface';
   const staticContent = !supported && simple && selectable.length > 0 ? <>
-    {cloneElement(head, {}, cloneElement(headerRows[0], {}, selection.header, headers))}
+    {cloneElement(head, {}, cloneElement(headerRows[0], {}, selection.header, headers, selection.menuHeader))}
     {cloneElement(body, {}, rows.map(row => {
       const state = selection.row(row);
       const cells = elements(row.props.children);
       if (!state.selectable) {
-        return cloneElement(row, {}, cells.map(cell => cloneElement(cell, { colSpan: (cell.props.colSpan ?? 1) + 1 })));
+        return cloneElement(row, {}, cells.map(cell => cloneElement(cell, { colSpan: (cell.props.colSpan ?? 1) + 1 + Number(!!selection.menuHeader) })));
       }
       return cloneElement(row, {
-        'aria-selected': state.checked, hidden: state.hidden,
+        'aria-selected': state.checked,
         className: cn(row.props.className, state.checked && 'bg-primary-soft'),
-      }, state.cell, cells);
+      }, state.cell, cells, state.menu);
     }))}
   </> : children;
   if (!supported || !head || !body) return <div className={cn('relative min-w-0 overflow-hidden rounded-panel border border-border bg-surface motion-surface', className)}>
     <div className="flex flex-wrap justify-end gap-2 border-b border-border p-3 not-has-[button,a]:hidden">
       <TableToolGroup>{actions}<TableExchangeSlot/></TableToolGroup>
-      {selection.toolbar}
     </div>
+    {selection.dialog}
     <div className="relative min-w-0 overflow-x-auto">
-      <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && pinnedColumn)}>
+      <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && pinnedColumn)}
+        style={{ '--selection-width': `${selection.headerWidth}px` } as React.CSSProperties}>
         <caption className="sr-only">{caption}</caption>
         {staticContent}
       </table>
@@ -271,7 +272,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
   }, [expanded]);
   function pinOffset(index: number) {
     const position = pins.indexOf(index);
-    return position < 0 ? undefined : pins.slice(0, position).reduce((sum, pin) => sum + (widths[pin] ?? 0), selection.header ? 44 : 0);
+    return position < 0 ? undefined : pins.slice(0, position).reduce((sum, pin) => sum + (widths[pin] ?? 0), selection.headerWidth);
   }
   function applyServerFilter(index: number, filter: ColumnFilter) {
     const control = serverFilters?.[index];
@@ -305,8 +306,8 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
         <TableToolButton label={expanded ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} aria-pressed={expanded} icon={expanded ? <CornersInIcon size={18}/> : <CornersOutIcon size={18}/>} onClick={() => setExpanded(!expanded)} />
         {!fixedColumns && <TableToolButton label="ستون‌های قابل مشاهده" aria-haspopup="dialog" icon={<ColumnsIcon size={18}/>} aria-expanded={dialog === 'columns'} onClick={event => { setColumnAnchor(event.currentTarget); setDialog('columns'); }} />}
       </TableToolGroup>
-      {selection.toolbar}
     </div>
+    {selection.dialog}
     {(search || Object.keys(activeFilters).length > 0) && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1 text-xs motion-safe:animate-content-reveal">
       {search && <Button variant="soft" onClick={() => setSearch('')} icon={<XIcon size={14}/>}>{search}</Button>}
       {Object.keys(activeFilters).map(key => <Button key={key} variant="soft" onClick={() => clearFilter(Number(key))} icon={<XIcon size={14}/>}>{columns[Number(key)]?.label}</Button>)}
@@ -314,7 +315,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
       {searchScope === 'page' && (Object.keys(filters).length > 0 || !serverSearch && search) && <span className="text-muted">فیلتر روی ردیف‌های نمایش‌داده‌شده</span>}
     </div>}
     <div ref={results} className="relative min-w-0 overflow-auto" style={stickyFirstColumn && fixedColumns
-      ? { scrollPaddingInlineStart: (widths[0] ?? 0) + 44, scrollPaddingInlineEnd: 12 }
+      ? { scrollPaddingInlineStart: (widths[0] ?? 0) + selection.headerWidth, scrollPaddingInlineEnd: 12 }
       : undefined}>
       <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
         <caption className="sr-only">{caption}</caption>
@@ -339,12 +340,11 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
               resizeColumn(index, (widths[index] ?? 130) + (event.key === 'ArrowRight' ? 16 : -16) * direction);
             }}/>}
           </TH>;
-        })}</tr>)}
+        })}{selection.menuHeader}</tr>)}
         {cloneElement(body, {}, displayedRows.map(({ row, cells, depth, collapsed, branch, open }) => {
           const state = selection.row(row);
           return cloneElement(row, {
             'aria-selected': state.checked,
-            hidden: state.hidden,
             className: cn(row.props.className, state.checked && 'bg-primary-soft', tree && 'data-[collapsed=true]:hidden data-[collapsed=true]:opacity-0 motion-safe:transition-[opacity,display] motion-safe:transition-discrete motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal) motion-safe:starting:opacity-0'),
             'data-collapsed': collapsed || undefined,
             'aria-hidden': collapsed || undefined,
@@ -383,7 +383,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
               ),
               ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}),
             } as typeof cells[number]['props'], content);
-          }));
+          }), state.menu);
         }))}
       </table>
     </div>

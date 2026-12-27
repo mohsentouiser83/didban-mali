@@ -26,6 +26,7 @@ import { journalPageSize as pageSize, journalsApi, type JournalStatus, type Jour
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
+import { journalPostingAction } from './journal-posting-action';
 
 export function JournalStatusBadge({ status }: { status: JournalStatus }) {
   return <Badge tone={status === 'posted' ? 'success' : 'neutral'}>{status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge>;
@@ -41,7 +42,7 @@ function JournalList({ year, periodLoading, initial }: {
   periodLoading: boolean;
   initial?: JournalSummary[];
 }) {
-  const { company, can } = useCompany();
+  const { company, can, access } = useCompany();
   const [status, setStatus] = useState<JournalStatus>();
   const [detail, setDetail] = useState<ColumnFilter>({ query: '' });
   const [page, setPage] = useState(0);
@@ -64,6 +65,9 @@ function JournalList({ year, periodLoading, initial }: {
   const rows = result.data?.slice(0, pageSize);
   const canImport = can('journals', 'create');
   const canExport = can('journals', 'export');
+  const canPost = can('journals', 'approve') && can('journals', 'post') && !result.error && searchText.trim() === search;
+  const canReviewClosing = access?.branch_scope === 'all' && can('periods', 'view') &&
+    can('payroll', 'view') && can('reports', 'view') && can('reconciliation', 'view');
 
   return (
     <>
@@ -92,7 +96,7 @@ function JournalList({ year, periodLoading, initial }: {
             ) : null}
           </TableExchange>
         ) : null}
-        <Table stickyFirstColumn className="max-md:[&_tr>:first-child]:static"
+        <Table stickyFirstColumn className="max-md:[&_tr>:first-child]:static" onBatchComplete={result.reload}
           caption="شماره، تاریخ، تفصیلی، مبلغ و وضعیت اسناد حسابداری"
           statistics={{ loading: periodLoading || result.loading || searchText.trim() !== search,
             error: result.error, metrics: [
@@ -121,8 +125,10 @@ function JournalList({ year, periodLoading, initial }: {
             <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH type="text">تفصیلی</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {(rows ?? []).map((row) => (
-                <TR key={row.id} statistics={{ groups: [row.status], amountIrr: row.total_debit_irr }} detail={`${path}/${row.id}`}>
-                  <TD><Link className="inline-flex min-h-11 items-center whitespace-nowrap font-medium text-primary hover:underline"
+                <TR key={row.id} statistics={{ groups: [row.status], amountIrr: row.total_debit_irr }} detail={`${path}/${row.id}`}
+                  batch={canPost && row.can_post && (row.kind !== 'closing' || canReviewClosing)
+                    ? journalPostingAction(companyId, row) : undefined}>
+                  <TD><Link className="inline-flex min-h-11 items-center whitespace-nowrap font-medium text-primary hover:underline max-sm:w-36 max-sm:whitespace-normal max-sm:wrap-anywhere"
                     href={`${path}/${row.id}`}><bdi dir="ltr">{row.number ?? row.provisional_number}</bdi></Link></TD>
                   <TD className="whitespace-nowrap">{formatDate(row.document_date)}</TD>
                   <TD className="whitespace-nowrap">{kindLabel[row.kind]}</TD>

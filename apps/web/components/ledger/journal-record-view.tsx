@@ -19,24 +19,23 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
-import { Table, TD, TH, THead, TR } from '@/components/ui/table';
-import { TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource, type Resource } from '@/hooks/use-resource';
 import { isApiError } from '@/lib/api/client';
-import type { DisplayUnit } from '@/lib/api/company';
 import { closeApi, type CloseEvidence } from '@/lib/api/fiscal-close';
 import { CloseChecksTable } from './fiscal-close-shared';
-import { journalsApi, type Journal, type JournalLine } from '@/lib/api/journals';
+import { postDraft } from '@/lib/api/journal-posting';
+import { journalsApi, type Journal } from '@/lib/api/journals';
 import { errorMessage } from '@/lib/api/messages';
 import { workbooksApi } from '@/lib/api/workbooks';
 import { formatDate, toPersianDigits } from '@/lib/format';
-import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
+import { kindLabel } from '@/lib/journal-format';
 
+import { JournalApprovalReview } from './journal-approval-review';
 import { JournalDocument } from './journal-document';
-import { JournalEditorView, JournalTotals } from './journal-editor-view';
+import { JournalEditorView } from './journal-editor-view';
 import { AdjustmentEvidence } from './adjustment-evidence';
 import { adjustmentLabels } from '@/lib/period-adjustment-labels';
 
@@ -95,7 +94,7 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
   const visible = version ? history.data : current;
   const tradeTitle = tradeJournalTitle(current);
   const tradeDocument = Boolean(tradeTitle);
-  const canPost = !version && current.status === 'draft' && !tradeDocument && can('journals', 'approve') && can('journals', 'post');
+  const canPost = !version && current.can_post && can('journals', 'approve') && can('journals', 'post');
   const links = [
     { id: current.reverses_id ?? current.replaces_id, label: 'سند اصلی' },
     { id: current.reversal_id, label: 'سند برگشتی' },
@@ -113,7 +112,7 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
     if (!approval) return;
     const saved = await submit.submit(async () => {
       try {
-        return await journalsApi.post(companyId, approval);
+        return await postDraft(companyId, approval);
       } catch (error) {
         if (isApiError(error) && error.code === 'conflict' && error.field === 'version') {
           setStale(true);
@@ -212,20 +211,7 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
         <ConfirmDialog open
           title="تأیید نسخه و ثبت قطعی"
           description={<>
-            <p>نسخهٔ {toPersianDigits(String(approval.version))} سند <bdi dir="ltr">{approval.provisional_number}</bdi></p>
-            <p>{formatDate(approval.document_date)} · {kindLabel[approval.kind]}</p>
-            {approval.currency_code && approval.rate_irr && approval.rate_effective_date && <p className="wrap-anywhere">
-              {approval.currency_code} · {formatJournalAmount(approval.rate_irr, 'IRR')} ریال · {formatDate(approval.rate_effective_date)}
-              {' · '}نسخهٔ {toPersianDigits(String(approval.rate_version))} · {approval.rate_source}
-            </p>}
-            {approval.description && <p className="whitespace-pre-wrap wrap-anywhere">{approval.description}</p>}
-            {closeEvidence.data && <CloseChecksTable checks={closeEvidence.data.controls}/>}
-            {approval.adjustment&&<AdjustmentEvidence evidence={approval.adjustment}/>}
-            {approval.kind === 'opening' && !approval.lines.length ? <p>افتتاحیهٔ بدون مانده و بدون ردیف مالی</p> : null}
-            <JournalTotals debit={approval.total_debit_irr} credit={approval.total_credit_irr} unit={approval.display_unit} />
-            <JournalLinesTable lines={approval.lines} unit={approval.display_unit} caption="ردیف‌های نسخهٔ در حال تأیید" />
-            {approval.replacement ? <JournalLinesTable lines={approval.replacement.lines} unit={approval.display_unit}
-              caption="ردیف‌های سند جایگزین در حال تأیید" /> : null}
+            <JournalApprovalReview approval={approval} closeEvidence={closeEvidence.data} />
             {stale ? <FormMessage tone="warning">پنجره را ببندید و نسخه و وضعیت تازهٔ سند را بازبینی کنید.</FormMessage> : null}
           </>}
           confirmLabel="تأیید و ثبت قطعی"
@@ -236,30 +222,5 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
           error={submit.formError} />
       ) : null}</DialogPresence>
     </>
-  );
-}
-
-function JournalLinesTable({ lines, unit, caption }: { lines: JournalLine[]; unit: DisplayUnit; caption: string }) {
-  return (
-    <TableToolbarScope>
-      <Table stickyFirstColumn caption={caption} searchScope="all">
-        <THead><tr><TH>حساب معین</TH><TH>بدهکار ({unitLabel[unit]})</TH><TH>بستانکار ({unitLabel[unit]})</TH><TH>شرح و تخصیص</TH></tr></THead>
-        <tbody>
-          {lines.map((line, index) => (
-            <TR key={index}>
-              <TD className="min-w-36"><span>{line.account_title}</span> <bdi className="font-mono text-xs text-muted">{line.account_code}</bdi></TD>
-              <TD className="text-end">{line.side === 'debit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
-              <TD className="text-end">{line.side === 'credit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
-              <TD className="min-w-32 wrap-anywhere">
-                {line.amount_currency && <p><bdi>{formatJournalAmount(line.amount_currency, 'IRR')} {line.currency_code}</bdi></p>}
-                <p>{line.description}</p>
-                {[line.detail1_label, line.detail2_label, line.project_label, line.cost_center_label, line.sales_channel_label]
-                  .filter(Boolean).map((label, labelIndex) => <p key={labelIndex} className="text-xs text-muted">{label}</p>)}
-              </TD>
-            </TR>
-          ))}
-        </tbody>
-      </Table>
-    </TableToolbarScope>
   );
 }

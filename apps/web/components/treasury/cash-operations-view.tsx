@@ -20,6 +20,7 @@ import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { CashCountEntry } from './cash-count-entry';
+import { cashCountPostingAction } from './cash-count-posting-action';
 import { documentStatusLabels, operationLabels } from './cash-operation-types';
 
 export function CashOperationsView() {
@@ -29,6 +30,7 @@ export function CashOperationsView() {
   const { allowed, list } = useCashCounts();
   const base = `/companies/${id}/treasury/operations`;
   const canCreate = can('treasury_documents', 'create');
+  const canPost = can('treasury_documents', 'approve') && can('journals', 'approve') && can('journals', 'post');
   const title = operationLabels.cash_count;
   if (!allowed) return <ErrorState message="مجوز مشاهدهٔ شمارش صندوق را ندارید." />;
 
@@ -39,9 +41,9 @@ export function CashOperationsView() {
       canCreate && <Button icon={<PlusIcon size={18} />} onClick={() => setCreating(true)}>ثبت شمارش صندوق</Button>
     } />
     <Panel>
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)}
+      {list.loading && !list.data ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)}
         action={<Button onClick={list.reload}>تلاش مجدد</Button>} /> :
-        <Table stickyFirstColumn searchScope="all" caption={title}
+        <Table stickyFirstColumn searchScope="all" caption={title} onBatchComplete={list.reload}
           statistics={{ metrics: [
             { label: 'تعداد شمارش‌ها', kind: 'count', icon: CalculatorIcon },
             { label: 'صندوق‌های متمایز', kind: 'distinct', icon: CashRegisterIcon, by: 'cashbox' },
@@ -55,7 +57,8 @@ export function CashOperationsView() {
             <TH>وضعیت</TH>
           </tr></THead>
           <tbody>{list.data?.map(row => {
-            return <TR key={row.id} statistics={{ groups: [row.status], ids: { cashbox: row.scope_id } }} detail={`${base}/${row.id}`}>
+            return <TR key={row.id} statistics={{ groups: [row.status], ids: { cashbox: row.scope_id } }} detail={`${base}/${row.id}`}
+              batch={canPost ? cashCountPostingAction(id, row) : undefined}>
               <TD><TableDataLink href={`${base}/${row.id}`}>{row.reference}</TableDataLink></TD>
               <TD>{formatDate(row.document_date)}</TD>
               <TD>{row.scopeName ?? '—'}</TD>

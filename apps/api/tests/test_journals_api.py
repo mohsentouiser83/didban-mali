@@ -248,13 +248,20 @@ def test_summary_matches_visible_current_journals(books: Books) -> None:
         summaries = _ok(manager.get(f"{base}/journals/summaries", params=params))
         fields = (
             "id", "provisional_number", "number", "status", "kind", "document_date",
-            "display_unit", "total_debit_irr",
+            "display_unit", "total_debit_irr", "version", "digest",
         )
         assert summaries == [
-            {**{key: row[key] for key in fields}, "detail_labels": ["001 Opening cash box"]}
+            {
+                **{key: row[key] for key in fields},
+                "detail_labels": ["001 Opening cash box"],
+                "can_post": row["status"] == "draft",
+                "asset_posting": None,
+            }
             for row in rows
         ]
     assert manager.get(f"{books.other}/journals/summaries").status_code == 404
+    owner_drafts = _ok(books.owner.get(f"{base}/journals/summaries", params={"status": "draft"}))
+    assert owner_drafts and not any(row["can_post"] for row in owner_drafts)
     workspace = _ok(manager.get(f"{base}/periods/workspace"))
     assert workspace["access"] == _ok(manager.get(f"{base}/access"))
     assert workspace["periods"] == _ok(manager.get(f"{base}/periods"))

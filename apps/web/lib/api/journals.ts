@@ -61,8 +61,17 @@ export type PeriodAdjustment = PeriodAdjustmentInput & {
 
 export const journalPageSize = 25;
 
+export type AssetPosting = {
+  asset_id: string;
+} & (
+  | { module: 'asset_depreciation'; fiscal_year: number; month: number }
+  | { module: 'asset_impairment' | 'asset_retirement'; fiscal_year: null; month: null }
+);
+
 export type JournalSummary = Pick<Journal, 'id' | 'number' | 'provisional_number' | 'status' |
-  'kind' | 'document_date' | 'display_unit' | 'total_debit_irr'> & { detail_labels: string[] };
+  'kind' | 'document_date' | 'display_unit' | 'total_debit_irr' | 'version' | 'digest' | 'can_post' | 'asset_posting'> & {
+  detail_labels: string[];
+};
 
 export type Journal = {
   opening_from_records?: boolean;
@@ -72,6 +81,8 @@ export type Journal = {
   source_number?: string | null;
   version: number;
   digest: string;
+  can_post: boolean;
+  asset_posting: AssetPosting | null;
   status: JournalStatus;
   kind: JournalKind;
   document_date: string;

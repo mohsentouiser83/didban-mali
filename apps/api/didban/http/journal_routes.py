@@ -215,6 +215,8 @@ class JournalOut(ReplacementOut):
     source_number: str | None = None
     version: int
     digest: str
+    can_post: bool
+    asset_posting: journals.AssetPosting | None
     status: JournalStatus
     kind: JournalKind
     document_date: date
@@ -365,6 +367,8 @@ def journal_out(record: journals.JournalRecord) -> JournalOut:
         source_number=approval.get("source_number"),
         version=revision.version,
         digest=revision.digest,
+        can_post=record.can_post,
+        asset_posting=record.asset_posting,
         status="posted" if posted_revision else "draft",
         kind=journal.kind,
         document_date=revision.document_date,

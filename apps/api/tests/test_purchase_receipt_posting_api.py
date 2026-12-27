@@ -114,6 +114,9 @@ def test_approved_receipt_reconciles_exact_inventory_and_clearing_once(books: Tr
 
     initial = _ok(manager.put(path, json=_preparation(receipt, "250", "90")))
     generic = f"{books.base}/journals/{initial['journal_id']}"
+    summaries = _ok(manager.get(f"{books.base}/journals/summaries", params={"status": "draft"}))
+    summary = next(row for row in summaries if row["id"] == initial["journal_id"])
+    assert not summary["can_post"]
     assert manager.post(f"{generic}/post", json=_approval(initial)).status_code == 409
     revised_body = _preparation(receipt, "251", "90", version=initial["version"])
     draft = _ok(manager.put(path, json=revised_body))

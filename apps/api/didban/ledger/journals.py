@@ -165,6 +165,14 @@ class PostingLinks:
 
 
 @dataclass(frozen=True)
+class AssetPosting:
+    module: Literal["asset_depreciation", "asset_impairment", "asset_retirement"]
+    asset_id: uuid.UUID
+    fiscal_year: int | None = None
+    month: int | None = None
+
+
+@dataclass(frozen=True)
 class JournalRecord:
     journal: Journal
     revision: JournalVersion
@@ -172,6 +180,8 @@ class JournalRecord:
     replacement_lines: tuple[JournalLine, ...]
     links: PostingLinks
     source_kind: str | None = None
+    can_post: bool = False
+    asset_posting: AssetPosting | None = None
 
     @property
     def id(self) -> uuid.UUID:
@@ -318,6 +328,7 @@ def _record(
             WorkbookImport.company_id == access.company_id,
             WorkbookImport.id == journal.source_id,
         ))
+    can_post, asset_posting = _posting_options(access, journal, revision)
     return JournalRecord(
         journal,
         revision,
@@ -325,6 +336,8 @@ def _record(
         tuple(line for line in saved if line.is_replacement),
         _links(session, access, journal) if include_links else PostingLinks(),
         source_kind,
+        can_post,
+        asset_posting,
     )
 
 
@@ -447,6 +460,61 @@ def _query_journal_list(
     return statement
 
 
+def _posting_sources(journal: Journal, revision: JournalVersion) -> dict[str, uuid.UUID | None]:
+    """Sources that require their own posting workflow and dependent effects."""
+    return {
+        "purchase receipt": journal.purchase_receipt_id,
+        "purchase invoice": journal.purchase_invoice_id,
+        "purchase cost": journal.purchase_cost_id,
+        "stocktake": journal.stocktake_id,
+        "sales dispatch": journal.sales_dispatch_id,
+        "sales invoice": journal.sales_invoice_id,
+        "sales return": journal.sales_return_id,
+        "purchase return": journal.purchase_return_id,
+        "settlement": journal.settlement_id,
+        "advance application": journal.advance_application_id,
+        "treasury dispatch": journal.treasury_dispatch_id,
+        "treasury receipt": journal.treasury_receipt_id,
+        "treasury document": journal.treasury_document_id,
+        "payroll slip": journal.payroll_slip_id,
+        "payroll payment": journal.payroll_payment_id,
+        "fixed asset depreciation": journal.fixed_asset_depreciation_id,
+        "fixed asset retirement": journal.fixed_asset_retirement_id,
+        "fixed asset impairment": (
+            uuid.UUID(revision.operation["asset_id"])
+            if impairment_basis.managed(revision.operation) else None
+        ),
+        "employee loan": (
+            uuid.UUID(revision.operation["loan_id"])
+            if loan_evidence.managed(revision.operation) else None
+        ),
+        "branch inventory transfer": (
+            uuid.UUID(revision.operation["transfer_id"])
+            if branch_transfer_evidence.managed(revision.operation) else None
+        ),
+        "promotional inventory issue": (
+            uuid.UUID(revision.operation["issue_id"])
+            if promotional_evidence.managed(revision.operation) else None
+        ),
+        "purchase transit arrival": (
+            uuid.UUID(revision.operation["arrival_id"])
+            if purchase_transit_evidence.managed(revision.operation) else None
+        ),
+        "linked purchase cost": (
+            uuid.UUID(revision.operation["correction_id"])
+            if linked_purchase_cost_evidence.managed(revision.operation) else None
+        ),
+        "purchase cost reclassification": (
+            uuid.UUID(revision.operation["source_id"])
+            if purchase_cost_reclassification_evidence.managed(revision.operation) else None
+        ),
+        "sales commission": (
+            uuid.UUID(revision.operation["invoice_id"])
+            if sales_commissions.managed(revision.operation) else None
+        ),
+    }
+
+
 @dataclass(frozen=True)
 class JournalSummary:
     id: uuid.UUID
@@ -458,6 +526,43 @@ class JournalSummary:
     display_unit: str
     total_debit_irr: str
     detail_labels: list[str]
+    version: int
+    digest: str
+    can_post: bool
+    asset_posting: AssetPosting | None
+
+
+def _posting_options(
+    access: CompanyAccess, journal: Journal, revision: JournalVersion,
+) -> tuple[bool, AssetPosting | None]:
+    if (
+        journal.posted_at is not None or revision.version != journal.current_version
+        or not access.can("journals", "approve") or not access.can("journals", "post")
+    ):
+        return False, None
+    sources = _posting_sources(journal, revision)
+    if not any(sources.values()):
+        return True, None
+    if not access.can("asset_register", "view"):
+        return False, None
+    operation = revision.operation or {}
+    if journal.fixed_asset_depreciation_id:
+        quote = operation["quote"]
+        target = AssetPosting(
+            "asset_depreciation", uuid.UUID(quote["asset_id"]),
+            quote["fiscal_year"], quote["month"],
+        )
+    elif sources["fixed asset impairment"]:
+        target = AssetPosting("asset_impairment", uuid.UUID(operation["asset_id"]))
+    elif journal.fixed_asset_retirement_id and (
+        not operation.get("proceeds_irr") or access.can("treasury", "approve")
+    ):
+        target = AssetPosting("asset_retirement", uuid.UUID(operation["asset_id"]))
+    else:
+        return False, None
+    if not access.can(target.module, "view") or not access.can(target.module, "approve"):
+        return False, None
+    return True, target
 
 
 def list_summaries(
@@ -475,16 +580,27 @@ def list_summaries(
         access, fiscal_year=fiscal_year, status=status, search=search,
         detail=detail, detail_exact=detail_exact,
     ).with_only_columns(
-        Journal.id, Journal.number, Journal.posted_at, Journal.kind,
-        JournalVersion.document_date, JournalVersion.display_unit, debit, _detail_labels(),
+        Journal, JournalVersion, debit, _detail_labels(),
     ).offset(offset).limit(limit)
-    return [
-        JournalSummary(
-            key, f"D-{key}", number if posted else None, "posted" if posted else "draft",
-            kind, day, unit, money(amount), _distinct_labels(pairs),
-        )
-        for key, number, posted, kind, day, unit, amount, pairs in session.execute(statement)
-    ]
+    summaries = []
+    for journal, revision, amount, pairs in session.execute(statement):
+        can_post, asset_posting = _posting_options(access, journal, revision)
+        summaries.append(JournalSummary(
+            id=journal.id,
+            provisional_number=f"D-{journal.id}",
+            number=journal.number if journal.posted_at else None,
+            status="posted" if journal.posted_at else "draft",
+            kind=journal.kind,
+            document_date=revision.document_date,
+            display_unit=revision.display_unit,
+            total_debit_irr=money(amount),
+            detail_labels=_distinct_labels(pairs),
+            version=revision.version,
+            digest=revision.digest,
+            can_post=can_post,
+            asset_posting=asset_posting,
+        ))
+    return summaries
 
 
 def list_journals(
@@ -2834,80 +2950,36 @@ def post(
     journal = _get_journal(session, access, journal_id, lock=True)
     record = _record(session, access, journal, include_links=False)
     revision = record.revision
-    sources_to_check = (
-        ("purchase receipt", journal.purchase_receipt_id, purchase_receipt_id),
-        ("purchase invoice", journal.purchase_invoice_id, purchase_invoice_id),
-        ("purchase cost", journal.purchase_cost_id, purchase_cost_id),
-        ("stocktake", journal.stocktake_id, stocktake_id),
-        ("sales dispatch", journal.sales_dispatch_id, sales_dispatch_id),
-        ("sales invoice", journal.sales_invoice_id, sales_invoice_id),
-        ("sales return", journal.sales_return_id, sales_return_id),
-        ("purchase return", journal.purchase_return_id, purchase_return_id),
-        ("settlement", journal.settlement_id, settlement_id),
-        (
-            "advance application", journal.advance_application_id,
-            advance_application_id,
-        ),
-        ("treasury dispatch", journal.treasury_dispatch_id, treasury_dispatch_id),
-        ("treasury receipt", journal.treasury_receipt_id, treasury_receipt_id),
-        ("treasury document", journal.treasury_document_id, treasury_document_id),
-        ("payroll slip", journal.payroll_slip_id, payroll_slip_id),
-        ("payroll payment", journal.payroll_payment_id, payroll_payment_id),
-        (
-            "fixed asset depreciation", journal.fixed_asset_depreciation_id,
-            fixed_asset_depreciation_id,
-        ),
-        ("fixed asset retirement", journal.fixed_asset_retirement_id, fixed_asset_retirement_id),
-        (
-            "fixed asset impairment",
-            uuid.UUID(revision.operation["asset_id"])
-            if impairment_basis.managed(revision.operation) else None,
-            impairment_asset_id,
-        ),
-        (
-            "employee loan",
-            uuid.UUID(revision.operation["loan_id"])
-            if loan_evidence.managed(revision.operation) else None,
-            employee_loan_id,
-        ),
-        (
-            "branch inventory transfer",
-            uuid.UUID(revision.operation["transfer_id"])
-            if branch_transfer_evidence.managed(revision.operation) else None,
-            branch_transfer_id,
-        ),
-        (
-            "promotional inventory issue",
-            uuid.UUID(revision.operation["issue_id"])
-            if promotional_evidence.managed(revision.operation) else None,
-            promotional_issue_id,
-        ),
-        (
-            "purchase transit arrival",
-            uuid.UUID(revision.operation["arrival_id"])
-            if purchase_transit_evidence.managed(revision.operation) else None,
-            purchase_transit_arrival_id,
-        ),
-        (
-            "linked purchase cost",
-            uuid.UUID(revision.operation["correction_id"])
-            if linked_purchase_cost_evidence.managed(revision.operation) else None,
-            linked_purchase_cost_id,
-        ),
-        (
-            "purchase cost reclassification",
-            uuid.UUID(revision.operation["source_id"])
-            if purchase_cost_reclassification_evidence.managed(revision.operation) else None,
-            purchase_cost_reclassification_id,
-        ),
-        (
-            "sales commission",
-            uuid.UUID(revision.operation["invoice_id"])
-            if sales_commissions.managed(revision.operation) else None,
-            commission_invoice_id,
-        ),
-    )
-    for label, recorded, requested in sources_to_check:
+    posting_sources = _posting_sources(journal, revision)
+    requested_sources = {
+        "purchase receipt": purchase_receipt_id,
+        "purchase invoice": purchase_invoice_id,
+        "purchase cost": purchase_cost_id,
+        "stocktake": stocktake_id,
+        "sales dispatch": sales_dispatch_id,
+        "sales invoice": sales_invoice_id,
+        "sales return": sales_return_id,
+        "purchase return": purchase_return_id,
+        "settlement": settlement_id,
+        "advance application": advance_application_id,
+        "treasury dispatch": treasury_dispatch_id,
+        "treasury receipt": treasury_receipt_id,
+        "treasury document": treasury_document_id,
+        "payroll slip": payroll_slip_id,
+        "payroll payment": payroll_payment_id,
+        "fixed asset depreciation": fixed_asset_depreciation_id,
+        "fixed asset retirement": fixed_asset_retirement_id,
+        "fixed asset impairment": impairment_asset_id,
+        "employee loan": employee_loan_id,
+        "branch inventory transfer": branch_transfer_id,
+        "promotional inventory issue": promotional_issue_id,
+        "purchase transit arrival": purchase_transit_arrival_id,
+        "linked purchase cost": linked_purchase_cost_id,
+        "purchase cost reclassification": purchase_cost_reclassification_id,
+        "sales commission": commission_invoice_id,
+    }
+    for label, recorded in posting_sources.items():
+        requested = requested_sources[label]
         if recorded != requested:
             if recorded is not None:
                 raise ConflictError(f"post this journal from its {label}")
@@ -2920,7 +2992,7 @@ def post(
         journal.kind == "manual"
         and journal.source_id is None
         and revision.operation is None
-        and not any(recorded for _, recorded, _ in sources_to_check)
+        and not any(posting_sources.values())
     ):
         _require_manual_description(record)
     original = (
