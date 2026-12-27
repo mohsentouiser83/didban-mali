@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -16,7 +16,6 @@ from didban.fixed_assets import (
     impairments,
     production,
     purchases,
-    reconciliation,
     register,
     retirements,
 )
@@ -325,28 +324,31 @@ def create_category(
         )
 
 
-@router.get("/reconciliation", response_model=reconciliation.AssetReconciliation)
-def reconcile(
-    company_id: uuid.UUID,
-    through_date: Annotated[ISODate, Query()],
-    actor: CurrentActor,
-) -> reconciliation.AssetReconciliation:
-    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
-        return reconciliation.reconciliation(session, access, through_date)
-
-
 @router.get("", response_model=list[AssetOut])
 def list_assets(
     company_id: uuid.UUID,
     actor: CurrentActor,
+    scope: Literal["all", "opening", "depreciation"] = "all",
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> list[AssetOut]:
     with company_scope(actor, company_id) as (session, access):
         return [
             AssetOut.from_record(row)
-            for row in register.assets(session, access, offset=offset, limit=limit)
+            for row in register.assets(session, access, offset=offset, limit=limit, scope=scope)
         ]
+
+
+@router.get("/sales")
+def list_sales(
+    company_id: uuid.UUID, actor: CurrentActor, available: bool = False,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> list[retirements.SaleRow]:
+    with company_scope(actor, company_id) as (session, access):
+        return retirements.list_sales(
+            session, access, available=available, offset=offset, limit=limit
+        )
 
 
 @router.post("", response_model=AssetOut, status_code=201)

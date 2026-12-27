@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { startPageCookieName } from '@/lib/last-company';
+import { dashboardHref } from '@/lib/workspace-navigation';
 import type { ReactNode } from 'react';
 
 import { AssistantChat } from '@/components/assistant/assistant-chat';
@@ -45,7 +46,7 @@ export default async function CompanyLayout({
           user={state.me.user}
           activeCompany={company}
           navigation={<WorkspaceNavigation mobile />}
-          companyHref={`/companies/${company.company_id}`}
+          companyHref={dashboardHref(company.company_id)}
           company={<CompanySwitcher companies={state.me.companies} active={company}
             canCreate={state.me.user.is_installation_admin} allowManufacturing={process.env.DIDBAN_ENVIRONMENT !== 'production'} />}
           period={<><WorkspacePeriod /><WorkspaceReportDate /></>}

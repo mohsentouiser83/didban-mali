@@ -2,5 +2,5 @@ import { FinanceAutomationView } from '@/components/finance-work/finance-automat
 import { RequirePermission } from '@/components/workspace/require-permission';
 
 export default function Page() {
-  return <RequirePermission module="reports" action="view"><FinanceAutomationView/></RequirePermission>;
+  return <RequirePermission module="finance_automation" action="view"><FinanceAutomationView/></RequirePermission>;
 }

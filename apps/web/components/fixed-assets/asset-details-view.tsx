@@ -4,6 +4,7 @@ import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail'
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useNavigationRouter as useRouter } from '@/components/ui/navigation-motion';
 import { BuildingsIcon } from '@solar-icons/react/bold-duotone/buildings';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +29,7 @@ import { DepreciationPanel } from './depreciation-panel';
 import { DialogPresence } from '@/components/ui/dialog';
 
 export function AssetDetailsView({assetId}:{assetId:string}){
+  const initialTab = useSearchParams().get('tab') ?? undefined;
   const {company:{company_id:id},can}=useCompany(),toast=useToast();
   const position=useResource(`asset-position:${id}:${assetId}`,signal=>fixedAssetsApi.position(id,assetId,signal));
   const categories=useResource(`asset-categories:${id}`,signal=>fixedAssetsApi.categories(id,signal));
@@ -63,7 +65,7 @@ export function AssetDetailsView({assetId}:{assetId:string}){
       </ButtonLink>}
       {!record.commissioning&&!record.retired_on&&can('asset_register','edit')&&<Button icon={detailIcon('add')} onClick={()=>setCommissioning(true)}>ثبت بهره‌برداری</Button>}<ButtonLink variant="soft" icon={detailIcon('evidence')} href={`/companies/${id}/journals/${asset.source_journal_id}`}>سند مبنا · نسخه {toPersianDigits(String(asset.source_version))}</ButtonLink>{asset.parent_asset_id&&<ButtonLink variant="ghost" icon={detailIcon('link')} href={`${base}/${asset.parent_asset_id}`}>دارایی اصلی</ButtonLink>}</DetailActions>
     </Panel>
-    <SectionTabs label="عملیات دارایی" sections={[
+    <SectionTabs label="عملیات دارایی" initialValue={initialTab} sections={[
       { value: "custody", label: "انتقال و تحویل", content: <>
         <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>سوابق محل استقرار و تحویل</PanelTitle>{!record.retired_on&&can('asset_custody','edit')&&<Button variant="soft" icon={detailIcon('transfer')} onClick={()=>setMoving(true)}>ثبت انتقال</Button>}</div>{custody.loading?<SkeletonRows/>:custody.error?<ErrorState message={errorMessage(custody.error)} action={<Button onClick={custody.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="سوابق انتقال دارایی" className="[&_table]:min-w-[590px]" emptyContent={<EmptyState title="سابقه انتقال ثبت نشده است." />}><THead><tr><TH>تاریخ</TH><TH>محل استقرار</TH><TH>مسئول نگهداری</TH><TH>مدرک</TH><TH>نسخه</TH></tr></THead><tbody>{custody.data?.length ? custody.data.map(row=><TR key={row.version}><TD>{formatDate(row.moved_on)}</TD><TD>{row.location}</TD><TD>{row.custodian??'—'}</TD><TD>{row.evidence??'—'}</TD><TD>{toPersianDigits(String(row.version))}</TD></TR>) : null}</tbody></Table>}</Panel>
       </> },
@@ -74,9 +76,9 @@ export function AssetDetailsView({assetId}:{assetId:string}){
       { value: "impairment", label: "کاهش ارزش", content: <>
         <ImpairmentPanel position={record}/>
       </> },
-      { value: "retirement", label: "فروش و خروج", content: <>
+      ...(can('asset_retirement','view') ? [{ value: "retirement", label: "فروش و خروج", content: <>
         <RetirementPanel position={record} onChanged={position.reload}/>
-      </> }
+      </> }] : [])
     ]}/>
     <DialogPresence>{commissioning&&<CommissionDialog category={categories.data?.find(row=>row.id===asset.category_id)} position={record} onClose={()=>setCommissioning(false)} onSaved={()=>{setCommissioning(false);position.reload();toast.success('بهره‌برداری ثبت شد.');}}/>}</DialogPresence>
     <DialogPresence>{moving&&<CustodyDialog position={record} onClose={()=>setMoving(false)} onSaved={()=>{setMoving(false);position.reload();custody.reload();toast.success('محل استقرار ثبت شد.');}}/>}</DialogPresence>
@@ -98,7 +100,7 @@ function RetirementPanel({position,onChanged}:{position:AssetPosition;onChanged:
   const assetId=position.asset.id;
   const resource=useResource(`asset-retirement:${id}:${assetId}`,async signal=>{try{return await fixedAssetsApi.retirement(id,assetId,signal);}catch(error){if(isApiError(error)&&error.status===404)return null;throw error;}});
   const row=resource.data;
-  return <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>فروش و خروج دارایی</PanelTitle>{!position.retired_on&&!resource.loading&&!resource.error&&can('asset_retirement','create')&&(!row||can('asset_retirement','edit'))&&<div className="flex flex-wrap gap-2"><Button variant="soft" icon={detailIcon('add')} onClick={()=>setCreating("sale")}>{row?"بازآماده‌سازی فروش":"ثبت فروش دارایی"}</Button><Button variant="soft" icon={detailIcon('add')} onClick={()=>setCreating("disposal")}>{row?"بازآماده‌سازی خروج بدون دریافت":"ثبت خروج بدون دریافت"}</Button></div>}</div>
+  return <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>فروش و خروج دارایی</PanelTitle>{!position.retired_on&&!resource.loading&&!resource.error&&can('asset_retirement','create')&&(!row||can('asset_retirement','edit'))&&<div className="flex flex-wrap gap-2"><Button disabled={!can('treasury','create')} variant="soft" icon={detailIcon('add')} onClick={()=>setCreating("sale")}>{row?"بازآماده‌سازی فروش":"ثبت فروش دارایی"}</Button><Button variant="soft" icon={detailIcon('add')} onClick={()=>setCreating("disposal")}>{row?"بازآماده‌سازی خروج بدون دریافت":"ثبت خروج بدون دریافت"}</Button></div>}</div>
     {resource.loading?<SkeletonRows/>:resource.error?<ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/>:row?<><Badge tone={row.journal.status==='posted'?'success':'warning'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge><DetailFields fields={[['تاریخ خروج', formatDate(row.retired_on), 'date'],['وجه دریافتی', formatOrderAmount(row.proceeds_irr), 'amount'],['سود فروش', formatOrderAmount(row.gain_irr), 'amount'],['زیان خروج', formatOrderAmount(row.loss_irr), 'amount'],['علت', row.reason, 'note'],['مدرک', row.evidence, 'evidence']]} /><JournalPostingReview journal={row.journal}/><div><AssetPosting permission="asset_retirement" journal={row.journal} requiresTreasury={row.proceeds_irr!=='0'} onPost={()=>fixedAssetsApi.postRetirement(id,assetId,row.journal)} onSaved={()=>{resource.reload();onChanged();toast.success('خروج دارایی ثبت قطعی شد.');}}/></div></>:<p className="text-sm text-muted">خروجی ثبت نشده است.</p>}
     <DialogPresence>{creating&&<RetirementDialog mode={creating} position={position} previous={row??undefined} onClose={()=>setCreating(null)} onSaved={()=>{setCreating(null);resource.reload();toast.success('پیش‌نویس خروج دارایی آماده شد.');}}/>}</DialogPresence>
   </Panel>;

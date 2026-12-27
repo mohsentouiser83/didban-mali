@@ -15,30 +15,38 @@ import { useInvoiceRegister } from '@/hooks/use-invoice-register';
 import type { OrderKind } from '@/lib/api/trade-orders';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
-import { canBuyServices, invoiceTypes } from '@/lib/trade-navigation';
+import { canBuyAssets, canBuyServices, invoiceSources, invoiceTypes, type RegisterMode } from '@/lib/trade-navigation';
 import { formatOrderAmount, formatOrderQuantity, tradeOrderPath } from '@/lib/trade-orders';
 import { DocumentStatusBadge, documentStatusLabels } from './document-status-badge';
 import { orderIcons } from './order-icons';
 
-export function InvoiceRegisterView({ kind, returns = false, services = false }: {
-  kind?: OrderKind; returns?: boolean; services?: boolean;
+export function InvoiceRegisterView({ kind, mode = 'invoices', services = false, assetsOnly = false }: {
+  kind?: OrderKind; mode?: RegisterMode; services?: boolean; assetsOnly?: boolean;
 }) {
-  const { company: { company_id: id }, can } = useCompany();
-  const resource = useInvoiceRegister(returns, kind ? { kind, services } : undefined);
-  const title = returns ? 'فاکتورهای برگشتی' : 'فاکتورها';
+  const { company: { company_id: id, profile }, can } = useCompany();
+  const returns = mode === 'returns';
+  const choosing = mode === 'returnSources';
+  const resource = useInvoiceRegister(mode, kind ? { kind, services, assetsOnly,
+    excludeAssets: kind === 'purchase' && !assetsOnly && !services && mode === 'invoices' } : undefined);
+  const title = choosing ? 'انتخاب فاکتور مبنا برای برگشت'
+    : returns ? !kind ? 'فاکتورهای برگشتی' : kind === 'purchase' ? 'برگشت از خرید' : 'برگشت از فروش'
+    : assetsOnly ? 'فاکتور خرید دارایی' : services ? 'فاکتور خرید خدمات'
+    : kind === 'purchase' ? 'فاکتور خرید' : 'فاکتور فروش';
   const Icon = orderIcons[kind ?? 'sale'];
   const types = invoiceTypes(can);
-  const initial = kind ?? types.find(option => option.value !== 'quote')?.value;
-  const canCreate = services ? canBuyServices(can) : Boolean(initial && types.some(option => option.value === initial));
-  const href = kind ? `${tradeOrderPath(id, kind)}/${services ? 'services' : 'invoices'}/new` : `/companies/${id}/trade/new?type=${initial}`;
+  const canCreate = returns ? invoiceSources(can, 'returnSources').some(source => !kind || source.kind === kind)
+    : assetsOnly ? can('purchasing', 'create') && canBuyAssets(can, profile)
+    : services ? canBuyServices(can) : types.some(option => option.value === kind);
+  const href = returns ? `/companies/${id}/trade/returns/new${kind ? '?kind=' + kind : ''}` : assetsOnly ? `/companies/${id}/fixed-assets/purchases/new`
+    : kind ? `${tradeOrderPath(id, kind)}/${services ? 'services' : 'invoices'}/new` : '';
+  const showSubject = !kind || (kind === 'purchase' && !services && !assetsOnly);
   const rows = resource.loading || resource.error ? [] : resource.data?.rows ?? [];
   return <>
-    <PageHeader icon={<Icon size={24} />} title={!kind ? title : returns ? 'برگشت از ' + (kind === 'purchase' ? 'خرید' : 'فروش')
-      : services ? 'فاکتورهای خرید خدمات' : kind === 'purchase' ? 'فاکتورهای خرید کالا و دارایی' : 'فاکتورهای فروش'}
-      actions={!returns && canCreate && <ButtonLink href={href} variant="primary">فاکتور جدید</ButtonLink>} />
+    <PageHeader icon={<Icon size={24} />} title={title}
+      actions={!choosing && canCreate && <ButtonLink href={href} variant="primary">{returns ? 'فاکتور برگشتی جدید' : `ثبت ${title}`}</ButtonLink>} />
     <Panel className="space-y-4" aria-busy={resource.loading}>
       <Table stickyFirstColumn caption={title}
-        statistics={{ loading: resource.loading, error: resource.error, metrics: [
+        statistics={choosing ? undefined : { loading: resource.loading, error: resource.error, metrics: [
           { label: returns ? 'تعداد برگشتی‌ها' : 'تعداد فاکتورها', kind: 'count', icon: ReceiptIcon },
           { label: 'پیش‌نویس', kind: 'count', icon: PencilSimpleIcon, group: 'draft' },
           { label: 'ثبت قطعی', kind: 'count', icon: SealCheckIcon, group: 'posted' },
@@ -46,17 +54,17 @@ export function InvoiceRegisterView({ kind, returns = false, services = false }:
         ] }}
         emptyContent={resource.loading ? <SkeletonRows />
         : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>} />
-        : <EmptyState title="سندی در این فهرست ثبت نشده است." />}>
+        : <EmptyState title={choosing ? "فاکتور قطعی قابل برگشت در دسترس نیست." : "سندی در این فهرست ثبت نشده است."} />}>
         <THead><tr>
           <TH>طرف حساب</TH><TH>مرجع</TH>{!kind && <TH type="options">نوع</TH>}
-          {(!kind || (returns && kind === 'purchase')) && <TH type="options">موضوع</TH>}
+          {showSubject && <TH type="options">موضوع</TH>}
           <TH>تاریخ</TH><TH>مبلغ ثبت‌شده</TH><TH>مبلغ ارزی</TH><TH>وضعیت</TH>
         </tr></THead>
         <tbody>{rows.map(row => {
           const path = tradeOrderPath(id, row.kind);
           const invoice = row.is_service ? `${path}/services/${row.order_id}/${row.invoice_id}`
             : `${path}/${row.order_id}/documents/invoice/${row.invoice_id}`;
-          const href = returns ? `${invoice}?return_id=${encodeURIComponent(row.id)}` : invoice;
+          const href = returns ? `${invoice}?return_id=${encodeURIComponent(row.id)}` : choosing ? `${invoice}?new_return=1` : invoice;
           return <TR key={row.id} statistics={{ groups: [row.status], amountIrr: row.amount_irr }} detail={href}>
             <TD>{row.counterparty_name}</TD>
             <TD><Link className="inline-flex min-h-11 items-center text-primary hover:underline"
@@ -64,7 +72,7 @@ export function InvoiceRegisterView({ kind, returns = false, services = false }:
               {row.number ? <bdi dir="ltr">{row.number}</bdi> : row.reference ?? row.invoice_id.slice(0, 8)}
             </Link></TD>
             {!kind && <TD>{row.kind === 'purchase' ? 'خرید' : 'فروش'}</TD>}
-            {(!kind || (returns && kind === 'purchase')) && <TD>{row.is_service ? 'خدمات' : row.has_assets ? 'دارایی ثابت' : 'کالا'}</TD>}
+            {showSubject && <TD>{row.is_service ? 'خدمات' : row.has_assets ? 'کالا و دارایی' : 'کالا'}</TD>}
             <TD>{formatDate(row.document_date)}</TD>
             <TD>{row.amount_irr !== null ? formatOrderAmount(row.amount_irr) : '—'}</TD>
             <TD>{row.original_amount != null ? <>{formatOrderQuantity(row.original_amount)} <bdi>{row.currency_code}</bdi></> : '—'}</TD>

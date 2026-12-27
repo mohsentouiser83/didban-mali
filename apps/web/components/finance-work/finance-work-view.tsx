@@ -22,8 +22,8 @@ import { closeApi } from '@/lib/api/fiscal-close';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { evidenceHref, workAmount, workKindLabels, workStatusLabels } from '@/lib/finance-work-format';
+import { dashboardHref } from '@/lib/workspace-navigation';
 import { WorkCaseForm, WorkEvidenceSummary } from './work-case-form';
-import { AutomationAction } from './automation-form';
 
 const pageSize = 50;
 const tone = (status: WorkStatus) => status === 'resolved' ? 'success' : status === 'in_progress' ? 'primary' : 'warning';
@@ -44,10 +44,7 @@ export function FinanceWorkView() {
   const members = useFinanceWorkMembers();
 
   return <>
-    <PageHeader icon={<ClipboardTextIcon size={24}/>} title="صف کار‌های مالی" actions={<>
-      <ButtonLink href={`/companies/${id}`}>میز کار</ButtonLink>
-      {can('reports','view') && <ButtonLink href={`/companies/${id}/finance-work/automation`}>خودکارسازی</ButtonLink>}
-    </>}/>
+    <PageHeader icon={<ClipboardTextIcon size={24}/>} title="صف کار‌های مالی" actions={<ButtonLink href={dashboardHref(id)}>میز کار</ButtonLink>}/>
     <Panel className="space-y-4">
       <Table stickyFirstColumn caption="کار‌های مالی" actions={<Button variant={mine ? "soft" : "ghost"} aria-pressed={mine} onClick={() => { setMine(!mine); setStatus(''); setPage(0); }}>در انتظار اقدام من</Button>}
         serverFilters={{
@@ -94,7 +91,6 @@ export function WorkCaseDetail({ record, onClose, onUpdated, onRefresh }: { reco
       <DetailActions>
         {href && <ButtonLink icon={detailIcon('review')} variant="soft" href={href}>بررسی منبع</ButtonLink>}
         {can('reports','edit') && <Button icon={detailIcon('edit')} onClick={() => setEdit(true)}>ثبت نتیجه یا تغییر مسئول</Button>}
-        {record.current.status !== 'resolved' && <AutomationAction variant="ghost" icon={detailIcon('automation')} context={{ kind: 'case', record }}/>}
       </DetailActions>
       {closeHistory.loading && <SkeletonRows rows={2}/>}
       {!!closeHistory.error && <ErrorState message={errorMessage(closeHistory.error)} action={<Button onClick={closeHistory.reload}>تلاش مجدد</Button>}/>}

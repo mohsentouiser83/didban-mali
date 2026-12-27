@@ -16,6 +16,7 @@ import { errorMessage } from '@/lib/api/messages';
 import type { TradeDocumentScope } from '@/lib/api/trade-documents';
 import { availableMatchQuantity, oppositeDocumentType, tradeDocumentLabel, tradeDocumentPath } from '@/lib/trade-documents';
 import { tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
+import { returnModule } from '@/lib/trade-navigation';
 
 import { DocumentReturnsPanel } from './document-returns-panel';
 import { PurchaseInvoiceMatchingPanel } from './purchase-invoice-matching-panel';
@@ -43,14 +44,14 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
   const document = resource.data;
   const order = orderResource.data;
   const error = resource.error ?? orderResource.error;
-  const label = tradeDocumentLabel(kind, documentType);
+  const assetOnly = kind === 'purchase' && documentType === 'invoice' && document?.lines.every(line => line.asset_category_id);
+  const label = assetOnly ? 'فاکتور خرید دارایی' : tradeDocumentLabel(kind, documentType);
   const opposite = oppositeDocumentType(documentType);
   const oppositePath = tradeDocumentPath({ ...scope, documentType: opposite });
   const orderPath = withOrderListPage(`${tradeOrderPath(companyId, kind)}/${orderId}`, listPage);
   const invoice = documentType === 'invoice';
   const Icon = invoice ? ReceiptIcon : ArchiveBoxIcon;
 
-  const assetOnly = kind === 'purchase' && invoice && document?.lines.every(line => line.asset_category_id);
   if (kind==='purchase'&&invoice&&document&&document.warehouse_id===null&&!assetOnly) return <ServiceInvoiceDetail orderId={orderId} invoiceId={documentId}/>;
 
   const canViewPosting = company.profile === 'commercial' && can('journals', 'view') &&
@@ -63,7 +64,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
       {kind === 'sale' && invoice && <SaleInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />}
     </> },
     { value: "tax", label: "مالیات", content: invoice&&document.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={document} revision={postingRevision}/> },
-    { value: "returns", label: "برگشت‌ها", content: !assetOnly && invoice && document.status==='posted' ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null },
+    { value: "returns", label: "برگشت‌ها", content: !assetOnly && invoice && document.status==='posted' && can(returnModule(kind),'view') && can('inventory','view') && can('journals','view') ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null },
     { value: "settlements", label: "تسویه‌ها", content: invoice && document.status==='posted' && can('settlements','view') && can('settlement_adjustments','view') ? <SettlementAdjustmentsPanel invoice={document} partyId={order.counterparty_id} kind={kind} onPosted={()=>{resource.reload();setPostingRevision((value)=>value+1);}}/> : null },
     { value: "promises", label: "وعده‌های پرداخت", content: invoice && document.status==='posted' && kind==='sale' && can('settlements','view') ? <PaymentPromisesPanel invoiceId={document.id} currency={document.currency_code ?? "IRR"}/> : null },
     { value: "commission", label: "پورسانت", content: invoice&&document.status==='posted'&&kind==='sale'&&order.contract_id&&can('journals','view')?<InvoiceCommissionPanel orderId={order.id} invoiceId={document.id}/>:null },

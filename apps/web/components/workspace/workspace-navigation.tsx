@@ -2,6 +2,7 @@
 
 import { BoxIcon as ArchiveBoxIcon } from '@solar-icons/react/bold-duotone/box';
 import { BankIcon } from '@solar-icons/react/bold-duotone/bank';
+import { BoltIcon } from '@solar-icons/react/bold-duotone/bolt';
 import { AltArrowDownIcon as CaretDownIcon } from '@solar-icons/react/linear/alt-arrow-down';
 import { Chart2Icon as ChartBarIcon } from '@solar-icons/react/bold-duotone/chart-2';
 import { HomeAngleIcon as HouseIcon } from '@solar-icons/react/bold-duotone/home-angle';
@@ -23,6 +24,7 @@ import { orderIcons } from '@/components/trade/order-icons';
 import { cn } from '@/lib/cn';
 import { tradeSections } from '@/lib/trade-navigation';
 import { bankingSections, settlementLists, treasuryRegisters } from '@/lib/treasury-navigation';
+import { dashboardHref } from '@/lib/workspace-navigation';
 
 import { useCompany } from './company-access-provider';
 
@@ -56,7 +58,7 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     section('banking', 'بانکداری', banking.length > 0),
   ];
   return [
-    { href: base, label: 'میز کار', icon: HouseIcon, allowed: true },
+    { href: dashboardHref(companyId), label: 'میز کار', icon: HouseIcon, allowed: true },
     { ...section('journals', 'حسابداری', view('journals')), icon: NotebookIcon, keywords: ['اسناد حسابداری'], sections: [
       section('journals', 'فهرست اسناد'),
       {
@@ -70,8 +72,9 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       keywords: ['فاکتور خرید', 'فاکتور فروش', 'خرید کالا', 'خرید خدمات'],
       sections: commerce.map(item => ({
         ...section(item.path, item.label),
-        matchPaths: item.path === 'trade/invoices'
-          ? [`${base}/trade/invoices`, `${base}/trade/new`, `${base}/sales/invoices`, `${base}/purchases/invoices`, `${base}/purchases/services`]
+        matchPaths: item.path === 'purchases/invoices'
+          ? [`${base}/purchases`]
+          : item.path === 'sales/invoices' ? [`${base}/sales`]
           : item.path === 'trade/returns' ? [`${base}/trade/returns`, `${base}/sales/returns`, `${base}/purchases/returns`] : undefined,
       })),
     },
@@ -96,12 +99,17 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       ] },
     { ...section('fixed-assets', 'دارایی‌های ثابت', view('asset_register')), icon: BuildingsIcon, sections: [
       section('fixed-assets', 'دفتر دارایی‌ها'),
-      section('fixed-assets/reconciliation', 'تطبیق با دفتر کل', view('asset_reconciliation', 'reports')),
+      section('fixed-assets/purchases', 'فاکتور خرید دارایی', view('purchasing')),
+      section('fixed-assets/sales', 'فروش دارایی', view('asset_retirement')),
+      section('fixed-assets/opening', 'استقرار دارایی'),
+      section('fixed-assets/depreciation', 'محاسبه استهلاک', view('asset_depreciation')),
     ] },
     { ...section('budgets', 'بودجه و تعهدات', view('budgets')), icon: ChartPieSliceIcon },
     { ...section('reports', 'گزارش‌ها', view('reports')), icon: ChartBarIcon, direct: true, sections: [
       section('reports/studio', 'گزارش‌ها و داشبورد‌های سفارشی'),
     ] },
+    { ...section('finance-work/automation', 'خودکارسازی', view('finance_automation')), icon: BoltIcon, direct: true,
+      keywords: ['خودکارسازی مالی', 'برنامه‌های خودکار', 'یادآوری وصول', 'یادآوری پرداخت', 'ارجاع سند'] },
   ];
 }
 
@@ -120,7 +128,8 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
   const links = (
     <nav id={mobile ? undefined : 'workspace-desktop-navigation'} aria-label="میز کار شرکت" className="flex flex-col gap-1">
       {items.filter(({ allowed }) => allowed).map(({ href, label, icon: Icon, sections, direct, matchPaths }, index) => {
-        const active = pathname === href || (href !== base && (matchPaths ?? [href])
+        const path = href.split('?')[0];
+        const active = pathname === path || (path !== base && (matchPaths ?? [path])
           .some(path => pathname === path || pathname.startsWith(`${path}/`)));
         const children = sections?.filter(section => section.allowed) ?? [];
         const grouped = !direct && children.length > 1;

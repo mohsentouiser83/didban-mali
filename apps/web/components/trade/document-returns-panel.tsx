@@ -29,18 +29,19 @@ import type { TradeDocument, TradeDocumentScope } from '@/lib/api/trade-document
 import { tradeReturnsApi, type ReturnRecord } from '@/lib/api/trade-returns';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
-import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal, tradeOrderKind } from '@/lib/trade-orders';
+import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal } from '@/lib/trade-orders';
+import { returnModule } from '@/lib/trade-navigation';
 
 export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: TradeDocumentScope; invoice: TradeDocument; onPosted: () => void }) {
   const { can } = useCompany();
   const { companyId: id, kind } = scope;
-  const orderModule = tradeOrderKind[kind].module;
+  const orderModule = returnModule(kind);
   const services = kind==='purchase' && invoice.warehouse_id===null;
   const allowed = can(orderModule,'view') && (services||can('inventory','view')) && can('journals','view');
   const resource = useResource(allowed && invoice.status === 'posted' ? `returns:${id}:${kind}:${invoice.id}` : null, (signal) => tradeReturnsApi.list(id,kind,invoice.id,signal));
-  const [creating, setCreating] = useState(false);
-  const [localSelected, setSelected] = useState<ReturnRecord | null>(null);
   const params=useSearchParams(),router=useRouter(),pathname=usePathname();
+  const [creating, setCreating] = useState(params.get('new_return') === '1');
+  const [localSelected, setSelected] = useState<ReturnRecord | null>(null);
   const requested=params.get('return_id');
   const [dismissed,setDismissed]=useState<string|null>(null);
   const selected=localSelected??(requested&&requested!==dismissed?resource.data?.find(row=>row.id===requested):null);
@@ -49,7 +50,17 @@ export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: Trad
     if(requested){const next=new URLSearchParams(params);next.delete('return_id');router.replace(next.size?`${pathname}?${next}`:pathname,{scroll:false});}
   }
   if (!allowed || invoice.status !== 'posted') return null;
-  const canCreate = can(orderModule,'create') && (services||can('inventory','create'));
+  const canCreate = can(orderModule,'create') && (services||can('inventory','create'))
+    && invoice.lines.some(line => !line.asset_category_id && (services || line.matches.length > 0))
+    && (kind !== 'purchase' || services || !invoice.currency_code || invoice.currency_code === 'IRR');
+  function closeForm() {
+    setCreating(false);
+    if (params.has('new_return')) {
+      const next = new URLSearchParams(params);
+      next.delete('new_return');
+      router.replace(next.size ? `${pathname}?${next}` : pathname, { scroll: false });
+    }
+  }
   const update = (item: ReturnRecord) => { setSelected(item); resource.reload(); if (item.status === 'posted') onPosted(); };
 
   return <Panel className="flex flex-col gap-3" aria-label="برگشت‌ها">
@@ -59,7 +70,7 @@ export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: Trad
         <TD><TableDataButton onClick={() => setSelected(item)}>{item.reference}</TableDataButton></TD><TD>{formatDate(item.document_date)}</TD><TD>{formatOrderQuantity(item.quantity)}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{item.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge></TD>
       </TR>) : null}</tbody></Table>}
     {requested&&requested!==dismissed&&!resource.loading&&!resource.error&&resource.data&&!resource.data.some(row=>row.id===requested)?<FormMessage>برگشت درخواستی در این فاکتور یافت نشد.</FormMessage>:null}
-    <DialogPresence>{creating ? <ReturnForm scope={scope} invoice={invoice} onClose={() => setCreating(false)} onCreated={(item) => { setCreating(false); update(item); }} /> : null}</DialogPresence>
+    <DialogPresence>{creating && canCreate ? <ReturnForm scope={scope} invoice={invoice} onClose={closeForm} onCreated={(item) => { closeForm(); update(item); }} /> : null}</DialogPresence>
     <DialogPresence>{selected ? <ReturnReview scope={scope} services={services} currency={invoice.currency_code??null} record={selected} onClose={closeReview} onUpdated={update} /> : null}</DialogPresence>
   </Panel>;
 }
@@ -73,26 +84,62 @@ function ReturnForm({ scope, invoice, onClose, onCreated }: { scope: TradeDocume
   const [evidence, setEvidence] = useState('');
   const [state, setState] = useState<'available' | 'quarantined'>('available');
   const requestKey = useTradeDraftRequestKey();
-  const { busy, fieldErrors, formError, submit, reject } = useFormSubmit('return');
-  const line = invoice.lines.find((item) => item.id === lineId);
-  const services = scope.kind==='purchase' && invoice.warehouse_id===null;
+  const { busy, fieldErrors, formError, submit, reject, clearFieldErrors } = useFormSubmit('return', {
+    receipt_line_id: 'source', dispatch_line_id: 'source',
+    inspection_evidence: 'evidence', return_evidence: 'evidence',
+  });
+  const services = scope.kind === 'purchase' && invoice.warehouse_id === null;
+  const lines = invoice.lines.filter(item => !item.asset_category_id && (services || item.matches.length));
+  const line = lines.find(item => item.id === lineId);
+
+  function changeLine(id: string) {
+    setLineId(id);
+    setMatch('');
+    clearFieldErrors(['invoice_line_id', 'source', 'quantity']);
+  }
+
   async function save() {
     const iso = journalDateToIso(date);
     const qty = parseOrderDecimal(quantity);
-    if (!line || (!services && !match) || !iso || !qty || qty === '0' || !reference.trim() || !evidence.trim()) return reject({ ...(!line ? { invoice_line_id:'ردیف فاکتور را انتخاب کنید.' } : {}), ...(!services && !match ? { source: 'ردیف گردش را انتخاب کنید.' } : {}), ...(!iso ? { document_date:'تاریخ معتبر وارد کنید.' } : {}), ...(!qty || qty === '0' ? { quantity: 'مقدار مثبت وارد کنید.' } : {}), ...(!reference.trim() ? { reference:'مرجع را وارد کنید.' } : {}), ...(!evidence.trim() ? { evidence:'شواهد برگشت را وارد کنید.' } : {}) });
-    const body = { invoice_id: invoice.id, invoice_line_id: line.id, document_date: iso, quantity: qty, reference: reference.trim(), ...(scope.kind === 'purchase' ? { receipt_line_id: services ? null : match, return_evidence: evidence.trim() } : { dispatch_line_id: match, stock_state: state, inspection_evidence: evidence.trim() }) };
-    const result = await submit(() => tradeReturnsApi.create(scope.companyId,scope.kind,body,requestKey(body)));
+    const errors: Record<string, string> = {};
+    if (!line) errors.invoice_line_id = 'ردیف فاکتور را انتخاب کنید.';
+    if (!services && !match) errors.source = 'ردیف گردش را انتخاب کنید.';
+    if (!iso) errors.document_date = 'تاریخ معتبر وارد کنید.';
+    if (!qty || qty === '0') errors.quantity = 'مقدار مثبت وارد کنید.';
+    if (!reference.trim()) errors.reference = 'مرجع را وارد کنید.';
+    if (!evidence.trim()) errors.evidence = 'شواهد برگشت را وارد کنید.';
+    if (!line || !iso || !qty || Object.keys(errors).length) return reject(errors);
+    const body = {
+      invoice_id: invoice.id, invoice_line_id: line.id, document_date: iso,
+      quantity: qty, reference: reference.trim(),
+      ...(scope.kind === 'purchase'
+        ? { receipt_line_id: services ? null : match, return_evidence: evidence.trim() }
+        : { dispatch_line_id: match, stock_state: state, inspection_evidence: evidence.trim() }),
+    };
+    const result = await submit(() => tradeReturnsApi.create(scope.companyId, scope.kind, body, requestKey(body)));
     if (result) onCreated(result);
   }
   return <Dialog open placement="end" title="پیش‌نویس برگشت" onClose={() => { if (!busy) onClose(); }} headerActions={<Button busy={busy} onClick={() => void save()}>ایجاد برگشت</Button>}>
     <div className="flex flex-col gap-3">
-      <SelectField id="return-invoice_line_id" label="ردیف فاکتور" required value={lineId} placeholder="انتخاب" options={invoice.lines.filter(item => !item.asset_category_id).map((item) => ({ value:item.id,label:`${item.item_name} · ${toPersianDigits(String(item.position))}` }))} onChange={(e) => {setLineId(e.target.value); setMatch('');}} error={fieldErrors.invoice_line_id} />
-      {!services&&<SelectField id="return-source" label={scope.kind === 'purchase' ? 'ردیف رسید تطبیق‌یافته' : 'ردیف حواله تطبیق‌یافته'} required value={match} placeholder="انتخاب" options={(line?.matches ?? []).map((item) => ({value:item.document_line_id,label:`${item.document_id.slice(0,8)} · ${formatOrderQuantity(item.quantity)}`}))} onChange={(e) => setMatch(e.target.value)} error={fieldErrors.source} />}
-      <TextField id="return-document_date" label="تاریخ شمسی" calendar required value={date} onChange={(e) => setDate(e.target.value)} error={fieldErrors.document_date} />
-      <TextField id="return-quantity" label="مقدار برگشت" required value={quantity} onChange={(e) => setQuantity(e.target.value)} error={fieldErrors.quantity} />
-      {scope.kind === 'sale' ? <SelectField id="return-stock_state" label="وضعیت کالا" value={state} options={[{value:'available',label:'قابل فروش'},{value:'quarantined',label:'قرنطینه'}]} onChange={(e) => setState(e.target.value as typeof state)} /> : null}
-      <TextField id="return-reference" label="مرجع" required value={reference} onChange={(e) => setReference(e.target.value)} error={fieldErrors.reference} />
-      <TextField id="return-evidence" label="مدرک برگشت" required value={evidence} onChange={(e) => setEvidence(e.target.value)} error={fieldErrors.evidence} />
+      <SelectField id="return-invoice_line_id" label="ردیف فاکتور" required value={lineId} placeholder="انتخاب"
+        options={lines.map(item => ({ value: item.id, label: `${item.item_name} · ${toPersianDigits(String(item.position))}` }))}
+        onChange={event => changeLine(event.target.value)} error={fieldErrors.invoice_line_id} disabled={busy} />
+      {!services && <SelectField id="return-source" label={scope.kind === 'purchase' ? 'ردیف رسید تطبیق‌یافته' : 'ردیف حواله تطبیق‌یافته'}
+        required value={match} placeholder="انتخاب" disabled={busy}
+        options={(line?.matches ?? []).map(item => ({ value: item.document_line_id,
+          label: `${item.document_id.slice(0, 8)} · ${formatOrderQuantity(item.quantity)}` }))}
+        onChange={event => { setMatch(event.target.value); clearFieldErrors(['source', 'quantity']); }} error={fieldErrors.source} />}
+      <TextField id="return-document_date" label="تاریخ شمسی" calendar required value={date} disabled={busy}
+        onChange={event => { setDate(event.target.value); clearFieldErrors(['document_date']); }} error={fieldErrors.document_date} />
+      <TextField id="return-quantity" label="مقدار برگشت" required value={quantity} disabled={busy}
+        onChange={event => { setQuantity(event.target.value); clearFieldErrors(['quantity']); }} error={fieldErrors.quantity} />
+      {scope.kind === 'sale' && <SelectField id="return-stock_state" label="وضعیت کالا" value={state} disabled={busy}
+        options={[{ value: 'available', label: 'قابل فروش' }, { value: 'quarantined', label: 'قرنطینه' }]}
+        onChange={event => setState(event.target.value as typeof state)} />}
+      <TextField id="return-reference" label="مرجع" required value={reference} disabled={busy} maxLength={120}
+        onChange={event => { setReference(event.target.value); clearFieldErrors(['reference']); }} error={fieldErrors.reference} />
+      <TextField id="return-evidence" label="مدرک برگشت" required value={evidence} disabled={busy} maxLength={500}
+        onChange={event => { setEvidence(event.target.value); clearFieldErrors(['evidence']); }} error={fieldErrors.evidence} />
       <FormMessage>{formError}</FormMessage>
     </div>
   </Dialog>;
@@ -100,7 +147,7 @@ function ReturnForm({ scope, invoice, onClose, onCreated }: { scope: TradeDocume
 
 function ReturnReview({scope,record,onClose,onUpdated,services,currency}: {currency:string|null;scope: TradeDocumentScope; services:boolean; record: ReturnRecord; onClose: () => void; onUpdated: (item: ReturnRecord) => void}) {
   const { can } = useCompany();
-  const orderModule = tradeOrderKind[scope.kind].module;
+  const orderModule = returnModule(scope.kind);
   const [excessAccount,setExcessAccount]=useState('');
   const [reviewDirty,setReviewDirty]=useState(false);
   const [landed,setLanded]=useState(false);

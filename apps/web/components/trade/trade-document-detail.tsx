@@ -47,7 +47,8 @@ function invoiceSubtotal(lines: TradeDocumentLine[]) {
 export function TradeDocumentDetail({ document, order, scope, label, listPage, canViewOpposite, sections }: DocumentProps) {
   const invoice = scope.documentType === 'invoice';
   const name = invoice ? 'فاکتور' : label;
-  const requestedReturn = useSearchParams().get('return_id');
+  const params = useSearchParams();
+  const requestedReturn = params.has('return_id') || params.get('new_return') === '1';
   const [referenceAnchor, setReferenceAnchor] = useState<HTMLElement | null>(null);
   const partyLabel = scope.kind === 'purchase' ? 'تأمین‌کننده' : 'مشتری';
   const reference = document.number ?? document.id.slice(0, 8);

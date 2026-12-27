@@ -37,8 +37,9 @@ function basisPoints(raw:string){
   return Number(whole)*100+Number(fraction.padEnd(2,'0'));
 }
 
-export function CalculationDialog({work,person,year,month,prior,onClose,onSaved}:{
+export function CalculationDialog({work,person,year,month,prior,annualOvertime,onClose,onSaved}:{
   work:MonthlyWork; person:string; year:number; month:number; prior?:PayrollRules;
+  annualOvertime?:number;
   onClose:()=>void; onSaved:()=>void;
 }){
   const {company:{company_id:id}}=useCompany();
@@ -50,7 +51,7 @@ export function CalculationDialog({work,person,year,month,prior,onClose,onSaved}
     payment_due_date:prior?.payment_due_date?journalDateInput(prior.payment_due_date):'',
     evidence:prior?.evidence??'',
     employee_bps:percent(prior?.employee_bps),employer_bps:percent(prior?.employer_bps),
-    overtime_bps:percent(prior?.overtime_bps??14000),
+    overtime_bps:percent(prior?.overtime_bps??annualOvertime??14000),
     insurance_excluded_irr:prior?.insurance_excluded_irr??'0',
     insurance_cap_irr:prior?.insurance_cap_irr??'',
     tax_excluded_irr:prior?.tax_excluded_irr??'0',bonus_irr:prior?.bonus_irr??'0',

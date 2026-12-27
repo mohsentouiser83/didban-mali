@@ -39,14 +39,23 @@ export type RetirementInput = {version:number|null;retired_on:string;reason:stri
 export type Retirement = Omit<RetirementInput,'version'> & {retirement_id:string;gain_irr:string;loss_irr:string;journal:Journal};
 export type ImpairmentInput = {effective_on:string;recoverable_irr:string;residual_irr:string;contra_account_id:string;result_account_id:string;evidence:string;reason:string};
 export type Impairment = ImpairmentInput & {asset_id:string;carrying_before_irr:string;carrying_irr:string;change_irr:string;impairment_irr:string;current_depreciation_irr:string;journal:Journal};
-export type AssetReconciliation = {through_date:string;fiscal_start_date:string;coverage_limits:string[];differences:number;accounts:{account_id:string;account_code:string;account_title:string;control:'cost'|'accumulated_depreciation'|'impairment';register_irr:string;ledger_irr:string;difference_irr:string}[]};
+export type AssetScope = 'all' | 'opening' | 'depreciation';
+export type AssetSale = {
+  asset_id: string;
+  branch_id: string | null;
+  code: string;
+  name: string;
+  retired_on: string | null;
+  proceeds_irr: string | null;
+  status: 'draft' | 'posted' | null;
+};
 const root=(id:string)=>`/api/companies/${id}/fixed-assets`;
 const asset=(id:string,record:string)=>`${root(id)}/${record}`;
 const period=(id:string,record:string,year:number,month:number)=>`${asset(id,record)}/depreciation/${year}/${month}`;
 const approval=(journal:Journal)=>({version:journal.version,digest:journal.digest});
-async function all<T>(path:string,signal?:AbortSignal):Promise<T[]> {
+async function all<T>(path:string,signal?:AbortSignal,filters?:URLSearchParams):Promise<T[]> {
   const result:T[]=[];
-  for(let offset=0;;offset+=100){const rows=await apiRequest<T[]>(`${path}?limit=100&offset=${offset}`,{signal});result.push(...rows);if(rows.length<100)return result;}
+  for(let offset=0;;offset+=100){const rows=await apiRequest<T[]>(`${path}?limit=100&offset=${offset}${filters ? '&' + filters : ''}`,{signal});result.push(...rows);if(rows.length<100)return result;}
 }
 export const fixedAssetsApi={
   purchaseUnits: (source: PurchaseSource, signal: AbortSignal) =>
@@ -58,7 +67,10 @@ export const fixedAssetsApi={
     }),
   categories:(id:string,signal?:AbortSignal)=>all<AssetCategory>(`${root(id)}/categories`,signal),
   createCategory:(id:string,body:CategoryInput)=>apiRequest<AssetCategory>(`${root(id)}/categories`,{method:'POST',body}),
-  list:(id:string,signal?:AbortSignal)=>all<Asset>(root(id),signal),
+  list: (id: string, signal?: AbortSignal, scope: AssetScope = 'all') =>
+    all<Asset>(root(id), signal, new URLSearchParams({ scope })),
+  sales: (id: string, signal: AbortSignal, available = false) =>
+    all<AssetSale>(`${root(id)}/sales`, signal, new URLSearchParams({ available: String(available) })),
   register:(id:string,body:AssetInput)=>apiRequest<Asset>(root(id),{method:'POST',body}),
   position:(id:string,record:string,signal?:AbortSignal,asOf?:string)=>apiRequest<AssetPosition>(`${asset(id,record)}${asOf?`?as_of=${asOf}`:''}`,{signal}),
   commission:(id:string,record:string,body:CommissionInput)=>apiRequest<Commission>(`${asset(id,record)}/commission`,{method:'POST',body}),
@@ -77,5 +89,4 @@ export const fixedAssetsApi={
   prepareImpairment:(id:string,record:string,body:ImpairmentInput,key:string)=>apiRequest<Impairment>(`${asset(id,record)}/impairments`,{method:'POST',body,headers:{'Idempotency-Key':key}}),
   impairment:(id:string,record:string,journal:string,signal?:AbortSignal)=>apiRequest<Impairment>(`${asset(id,record)}/impairments/${journal}`,{signal}),
   postImpairment:(id:string,record:string,journal:Journal)=>apiRequest<Impairment>(`${asset(id,record)}/impairments/${journal.id}/post`,{method:'POST',body:approval(journal)}),
-  reconcile:(id:string,date:string,signal?:AbortSignal)=>apiRequest<AssetReconciliation>(`${root(id)}/reconciliation?through_date=${date}`,{signal}),
 };

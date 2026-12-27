@@ -31,7 +31,7 @@ export const reportDeliveryApi = {
   get: (id: string, deliveryId: string, signal?: AbortSignal) => apiRequest<Delivery>(`${base(id)}/${encodeURIComponent(deliveryId)}`, { signal }),
   events: (id: string, deliveryId: string, signal?: AbortSignal) => apiRequest<DeliveryEvent[]>(`${base(id)}/${encodeURIComponent(deliveryId)}/events`, { signal }),
   retry: (id: string, item: Delivery) => apiRequest<Delivery>(`${base(id)}/${encodeURIComponent(item.id)}/retry`, { method: 'POST', body: { version: item.provider_version } }),
-  revoke: (id: string, item: Delivery) => apiRequest<Delivery>(`${base(id)}/${encodeURIComponent(item.id)}/revoke`, { method: 'POST' }),
+  revoke: (id: string, item: Delivery) => apiRequest<Delivery>(`${base(id)}/${encodeURIComponent(item.id)}/revoke?version=${item.provider_version}`, { method: 'POST' }),
   schedules: (id: string, saved: StudioSaved, signal?: AbortSignal) => apiRequest<DeliverySchedule[]>(`${base(id)}/schedules?${reportQuery(saved)}`, { signal }),
   createSchedule: (id: string, saved: StudioSaved, intent: DeliveryIntent, intervalDays: number) => apiRequest<DeliverySchedule>(automation(id), {
     method: 'POST', body: { request_key: intent.request_key, first_run_at: intent.scheduled_for, interval_days: intervalDays, action: { action: 'report_delivery', report_id: saved.id, version: saved.version, digest: saved.digest, recipient_membership_id: intent.recipient_membership_id, channel: intent.channel } },

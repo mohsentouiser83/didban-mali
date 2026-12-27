@@ -17,22 +17,21 @@ export function ReportTable({ report, journalPath, amountIndices = [0, 1, 2], ac
     <Table stickyFirstColumn interactive={false} actions={actions} emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="داده‌ای برای این بازه ثبت نشده است" />} caption={`${report.title} به ${unitLabel[report.basis.display_unit]}`}>
       <THead><tr><TH>شرح</TH>{hasReference && <TH>مرجع</TH>}{hasDate && <TH>تاریخ</TH>}{hasStatus && <TH>وضعیت</TH>}
         {amountIndices.map((index) => <TH key={index} className="text-end">{report.columns[index]}</TH>)}</tr></THead>
-      <tbody>{rows.length > 0 && report.sections.map((section, sectionIndex) => (
-        <ReportSection key={`${section.label}:${sectionIndex}`} section={section} report={report} journalPath={journalPath}
-          hasReference={hasReference} hasDate={hasDate} hasStatus={hasStatus} columnCount={columnCount} amountIndices={amountIndices} />
-      ))}</tbody>
+      <tbody>{rows.length > 0 && report.sections.map((section, sectionIndex) => reportSection({
+        section, sectionIndex, report, journalPath, hasReference, hasDate, hasStatus, columnCount, amountIndices,
+      }))}</tbody>
     </Table>
   );
 }
 
-function ReportSection({ section, report, journalPath, hasReference, hasDate, hasStatus, columnCount, amountIndices }: {
-  section: StandardReport['sections'][number]; report: StandardReport; journalPath?: string;
+function reportSection({ section, sectionIndex, report, journalPath, hasReference, hasDate, hasStatus, columnCount, amountIndices }: {
+  sectionIndex: number; section: StandardReport['sections'][number]; report: StandardReport; journalPath?: string;
   hasReference: boolean; hasDate: boolean; hasStatus: boolean; columnCount: number; amountIndices: number[];
 }) {
-  return <>
-    <TR><TD colSpan={columnCount} className="bg-field font-medium">{section.label}</TD></TR>
-    {!section.rows.length ? <TR><TD colSpan={columnCount} className="text-muted">داده‌ای در این بخش ثبت نشده است.</TD></TR> : null}
-    {section.rows.map((row, index) => {
+  return [
+    <TR key={`section:${sectionIndex}`}><TD colSpan={columnCount} className="bg-field font-medium">{section.label}</TD></TR>,
+    ...(!section.rows.length ? [<TR key={`empty:${sectionIndex}`}><TD colSpan={columnCount} className="text-muted">داده‌ای در این بخش ثبت نشده است.</TD></TR>] : []),
+    ...section.rows.map((row, index) => {
       const href = journalPath && row.journal_id
         ? `${journalPath}/${row.journal_id}${row.journal_version ? `?version=${row.journal_version}` : ''}`
         : undefined;
@@ -49,8 +48,8 @@ function ReportSection({ section, report, journalPath, hasReference, hasDate, ha
           return <TD key={index} className="whitespace-nowrap text-end">{amount === null ? '—' : formatJournalAmount(amount, report.basis.display_unit)}</TD>;
         })}
       </TR>;
-    })}
-  </>;
+    }),
+  ];
 }
 
 const statusLabels: Record<string, string> = {

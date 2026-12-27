@@ -282,6 +282,7 @@ def get(
     delivery_id: uuid.UUID,
     *,
     revoke: bool = False,
+    expected_version: int | None = None,
 ) -> Delivery:
     access.require("report_deliveries", "export")
     row = session.get(ReportDelivery, (access.company_id, delivery_id), with_for_update=revoke)
@@ -290,6 +291,8 @@ def get(
     studio.read(session, access, row.report_id, version=row.report_version, export=True)
     if revoke:
         _, event = _provider(session, row)
+        if expected_version is not None and event.version != expected_version:
+            raise ConflictError("review the current delivery state", field_name="version")
         if event.state in {"in_flight", "accepted", "inquiry_required"}:
             raise ConflictError("the provider has begun delivery")
         row.revoked_at = row.revoked_at or datetime.now(UTC)

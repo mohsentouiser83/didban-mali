@@ -274,7 +274,71 @@ def test_monthly_work_uses_one_source_and_exact_amendment_intervals(
         "version": journal["version"], "digest": journal["digest"],
     }))
     assert posted["journal"]["posted_at"]
+    annual_salary = _ok(manager.get(f"{employee}/calculations/{_PERIOD}/salary"))
+    assert annual_salary["approved_irr"] == "56900"
+    assert annual_salary["rows"][0]["journal_version"] == journal["version"]
+    assert annual_salary["balance_irr"] is None
     assert manager.put(path, json={**entry, "version": 1}).status_code == 409
+
+
+def test_independent_payroll_approvals_and_annual_balance(books: Books) -> None:
+    manager = books.manager
+    employee = _employee_path(books)
+    rules_path = f"{books.base}/payroll/annual-rules/{_PERIOD}"
+    rules = {
+        "version": 0, "minimum_daily_irr": "500", "annual_leave_days": 26,
+        "severance_days": 30, "overtime_bps": 14000, "include_fixed_benefits": False,
+        "evidence": "Reviewed annual rates",
+    }
+    assert books.owner.put(rules_path, json=rules).status_code == 403
+    _ok(manager.put(rules_path, json=rules))
+    _reject(manager.put(rules_path, json=rules), "version", status=409)
+    _created(manager.post(f"{employee}/agreements", json={
+        **_agreement(0, "2026-03-21", "30000"), "fixed_benefits_irr": "3000",
+        "wage_day_minutes": 440, "effective_through": "2026-05-21",
+    }))
+    base = f"{employee}/calculations/{_PERIOD}"
+    for month in (1, 2):
+        path = f"{employee}/monthly-work/{_PERIOD}/{month}"
+        state = _ok(manager.get(path))
+        segment = _monthly_segment(1, 31)
+        if month == 1:
+            segment.update(worked_days=30, regular_minutes=13200, paid_leave_minutes=440)
+        _ok(manager.put(path, json={
+            "version": 0, "source_digest": state["source_digest"], "evidence": "Timesheet",
+            "method": "direct", "segments": [segment],
+        }))
+        if month == 1:
+            partial = _ok(manager.get(f"{base}/holiday"))
+            assert not partial["complete"] and partial["balance_irr"] is None
+            assert manager.post(f"{base}/holiday/approve", json={
+                "digest": partial["digest"],
+            }).status_code == 409
+    assert books.owner.get(f"{base}/holiday").status_code == 403
+    stale = _ok(manager.get(f"{base}/holiday?month=1"))
+    _ok(manager.put(rules_path, json={**rules, "version": 1}))
+    _reject(manager.post(f"{base}/holiday/approve?month=1", json={
+        "digest": stale["digest"],
+    }), "digest", status=409)
+    for kind in ("holiday", "severance", "leave"):
+        monthly = _ok(manager.get(f"{base}/{kind}?month=1"))
+        annual = _ok(manager.get(f"{base}/{kind}"))
+        assert annual["approved_irr"] == "0"
+        request = {"digest": monthly["digest"]}
+        path = f"{base}/{kind}/approve?month=1"
+        approved = _ok(manager.post(path, json=request))
+        assert _ok(manager.post(path, json=request)) == approved
+        review = _ok(manager.get(f"{base}/{kind}"))
+        assert review["approved_irr"] == monthly["total_irr"]
+        assert int(review["balance_irr"]) == int(annual["total_irr"]) - int(monthly["total_irr"])
+        assert _ok(manager.post(f"{base}/{kind}/approve", json={
+            "digest": review["digest"],
+        }))["approved_at"]
+        assert _ok(manager.get(f"{base}/{kind}?month=2"))["locked"]
+    assert _ok(manager.get(f"{base}/holiday"))["total_irr"] == "7644"
+    assert _ok(manager.get(f"{base}/severance"))["total_irr"] == "5096"
+    assert _ok(manager.get(f"{base}/leave"))["total_irr"] == "3416"
+    assert _ok(manager.get(f"{base}/salary"))["total_irr"] == "68200"
 
 
 def test_daily_rollup_requires_coverage_and_rejects_stale_approval(books: Books) -> None:

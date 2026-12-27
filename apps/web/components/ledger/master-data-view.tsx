@@ -28,6 +28,7 @@ import { Panel } from '@/components/ui/panel';
 import { RowActions, type RowAction } from '@/components/ui/row-actions';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import { activityBatch } from './activity-batch';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { TableDataLink } from '@/components/ui/table-data-link';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
@@ -104,6 +105,19 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
     }
   }
 
+  function activityLabel(record: MasterRecord) {
+    if ((!fullScope && !record.branch_id) || !(record.is_active ? canDelete : canEdit)) return;
+    if (!record.is_active) return 'فعال‌سازی';
+    return kind === 'counterparty' ? 'غیرفعال‌سازی' : 'بایگانی';
+  }
+
+  function batch(record: MasterRecord) {
+    const change = activityLabel(record);
+    if (!change || records.error) return;
+    return activityBatch(record, `${record.name}، ${record.code}`, change,
+      () => masterApi.activate(companyId, record), record.parent_warehouse_id ? 1 : 0);
+  }
+
   function actions(record: MasterRecord): RowAction[] {
     const editRecord = canEdit && (fullScope || !!record.branch_id);
     const profileActions:RowAction[]=kind==='counterparty'&&!editRecord?[{id:'commercial-profile',label:'مشاهده طرف حساب',icon:<ListBulletsIcon size={16}/>,onSelect:()=>setCounterpartyProfile(record)}]:[];
@@ -119,16 +133,16 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
       );
     }
     if (!fullScope && !record.branch_id) return profileActions;
-    const canChangeActivity = record.is_active ? canDelete : canEdit;
+    const change = activityLabel(record);
     return [
       ...profileActions,
       ...(canEdit ? [{
         id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,
         onSelect: () => setEditor({ record }),
       }] : []),
-      ...(canChangeActivity
+      ...(change
         ? [{
-          id: 'activity', label: record.is_active ? (kind === 'counterparty' ? 'غیرفعال‌سازی' : 'بایگانی') : 'فعال‌سازی',
+          id: 'activity', label: change,
           icon: record.is_active ? <ArchiveIcon size={16} /> : <CheckCircleIcon size={16} />,
           destructive: record.is_active, onSelect: () => setActivity(record),
         }]
@@ -168,7 +182,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
         {records.error ? <ErrorState message={errorMessage(records.error)} /> : null}
         {!records.data ? (
           records.loading ? <SkeletonRows rows={5} /> : null
-        ) : <Table stickyFirstColumn searchScope="all" caption={plural}
+        ) : <Table stickyFirstColumn searchScope="all" caption={plural} onBatchComplete={records.reload}
           statistics={kind === 'employee' ? { loading: records.loading, error: records.error, metrics: [
             { label: 'تعداد کارکنان', kind: 'count', icon: UsersThreeIcon },
             { label: 'فعال', kind: 'count', icon: CheckCircleIcon, group: 'active' },
@@ -195,7 +209,8 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
             <tbody>
               {records.data.length ? records.data.map((record) => (
                 <TR key={record.id} statistics={kind === 'employee' ? { groups: [record.is_active ? 'active' : 'archived'], ids: { branch: record.branch_id ?? 'central' } } : undefined}
-                  detail={recordDetail(record)}>
+                  detail={recordDetail(record)}
+                  batch={batch(record)}>
                   <TD><bdi dir="ltr" className="whitespace-nowrap font-mono">{record.code}</bdi></TD>
                   <TD className="min-w-32 font-medium">{kind === 'employee' ? <TableDataLink href={`/companies/${companyId}/payroll/${record.id}`}>{record.name}</TableDataLink> : record.name}</TD>
                   {kind === 'counterparty' && <TD>{counterpartyRoles[record.counterparty_role ?? 'both']}</TD>}

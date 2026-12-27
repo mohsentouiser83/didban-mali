@@ -9155,6 +9155,23 @@ ALTER TABLE ONLY public.outbox_messages FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: payroll_annual_rules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payroll_annual_rules (
+    company_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    version integer NOT NULL,
+    rules jsonb NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payroll_annual_rules_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.payroll_annual_rules FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: payroll_attendance_versions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9181,6 +9198,33 @@ CREATE TABLE public.payroll_attendance_versions (
 );
 
 ALTER TABLE ONLY public.payroll_attendance_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: payroll_benefit_approvals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payroll_benefit_approvals (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    employee_kind character varying(20) GENERATED ALWAYS AS ('employee'::character varying) STORED,
+    branch_id uuid,
+    fiscal_year smallint NOT NULL,
+    fiscal_month smallint,
+    kind character varying(12) NOT NULL,
+    rules_version integer NOT NULL,
+    digest character varying(64) NOT NULL,
+    snapshot jsonb NOT NULL,
+    approved_by uuid NOT NULL,
+    membership_id uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payroll_benefit_approvals_digest_check CHECK (((digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT payroll_benefit_approvals_fiscal_month_check CHECK (((fiscal_month >= 1) AND (fiscal_month <= 12))),
+    CONSTRAINT payroll_benefit_approvals_kind_check CHECK (((kind)::text = ANY ((ARRAY['holiday'::character varying, 'severance'::character varying, 'leave'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.payroll_benefit_approvals FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -12605,11 +12649,35 @@ ALTER TABLE ONLY public.outbox_messages
 
 
 --
+-- Name: payroll_annual_rules payroll_annual_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_annual_rules
+    ADD CONSTRAINT payroll_annual_rules_pkey PRIMARY KEY (company_id, fiscal_year, version);
+
+
+--
 -- Name: payroll_attendance_versions payroll_attendance_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.payroll_attendance_versions
     ADD CONSTRAINT payroll_attendance_versions_pkey PRIMARY KEY (company_id, employee_id, work_date, version);
+
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_company_id_employee_id_fiscal_yea_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_benefit_approvals
+    ADD CONSTRAINT payroll_benefit_approvals_company_id_employee_id_fiscal_yea_key UNIQUE NULLS NOT DISTINCT (company_id, employee_id, fiscal_year, kind, fiscal_month);
+
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_benefit_approvals
+    ADD CONSTRAINT payroll_benefit_approvals_pkey PRIMARY KEY (company_id, id);
 
 
 --
@@ -17979,6 +18047,22 @@ ALTER TABLE ONLY public.operating_cash_floor_versions
 
 
 --
+-- Name: payroll_annual_rules payroll_annual_rules_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_annual_rules
+    ADD CONSTRAINT payroll_annual_rules_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: payroll_annual_rules payroll_annual_rules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_annual_rules
+    ADD CONSTRAINT payroll_annual_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
 -- Name: payroll_attendance_versions payroll_attendance_versions_company_id_employee_id_agreeme_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17992,6 +18076,54 @@ ALTER TABLE ONLY public.payroll_attendance_versions
 
 ALTER TABLE ONLY public.payroll_attendance_versions
     ADD CONSTRAINT payroll_attendance_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_benefit_approvals
+    ADD CONSTRAINT payroll_benefit_approvals_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_benefit_approvals
+    ADD CONSTRAINT payroll_benefit_approvals_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_company_id_employee_id_employee__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_benefit_approvals
+    ADD CONSTRAINT payroll_benefit_approvals_company_id_employee_id_employee__fkey FOREIGN KEY (company_id, employee_id, employee_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_company_id_fiscal_year_fiscal_mo_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_benefit_approvals
+    ADD CONSTRAINT payroll_benefit_approvals_company_id_fiscal_year_fiscal_mo_fkey FOREIGN KEY (company_id, fiscal_year, fiscal_month) REFERENCES public.fiscal_months(company_id, fiscal_year, month);
+
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_company_id_fiscal_year_rules_ver_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_benefit_approvals
+    ADD CONSTRAINT payroll_benefit_approvals_company_id_fiscal_year_rules_ver_fkey FOREIGN KEY (company_id, fiscal_year, rules_version) REFERENCES public.payroll_annual_rules(company_id, fiscal_year, version);
+
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_company_id_membership_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_benefit_approvals
+    ADD CONSTRAINT payroll_benefit_approvals_company_id_membership_id_fkey FOREIGN KEY (company_id, membership_id) REFERENCES public.memberships(company_id, id);
 
 
 --
@@ -21328,6 +21460,19 @@ CREATE POLICY outbox_company_isolation ON public.outbox_messages USING ((((compa
 ALTER TABLE public.outbox_messages ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: payroll_annual_rules; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payroll_annual_rules ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_annual_rules payroll_annual_rules_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payroll_annual_rules_company ON public.payroll_annual_rules USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: payroll_attendance_versions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -21338,6 +21483,19 @@ ALTER TABLE public.payroll_attendance_versions ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY payroll_attendance_versions_company ON public.payroll_attendance_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: payroll_benefit_approvals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payroll_benefit_approvals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_benefit_approvals payroll_benefit_approvals_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payroll_benefit_approvals_company ON public.payroll_benefit_approvals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

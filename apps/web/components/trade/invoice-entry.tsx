@@ -101,7 +101,7 @@ export function InvoiceLineTotal({ quantity, price, discount, currency }: {
   </div>;
 }
 
-export function InvoiceLine({ prefix, index, item, items, quantity, price, currency, errors, busy, service, asset, discount, treatment,
+export function InvoiceLine({ prefix, index, item, items, quantity, price, currency, errors, busy, service, asset, discount,
   onItem, onQuantity, onPrice, onRemove, extra, children }: {
   prefix: string;
   index: number;
@@ -115,7 +115,6 @@ export function InvoiceLine({ prefix, index, item, items, quantity, price, curre
   service?: boolean;
   asset?: boolean;
   discount?: string;
-  treatment?: ReactNode;
   onItem: (id: string) => void;
   onQuantity: (value: string) => void;
   onPrice: (value: string) => void;
@@ -146,8 +145,7 @@ export function InvoiceLine({ prefix, index, item, items, quantity, price, curre
       <InvoiceLineTotal quantity={quantity} price={price} discount={discount} currency={currency} />
       {onRemove && <Button variant="ghost" className="self-end justify-self-end px-0 text-danger"
         icon={<TrashIcon size={17} aria-hidden />} aria-label={`حذف ردیف ${number}`} disabled={busy} onClick={onRemove} />}
-      {(treatment || extra || children) && <div className="col-span-full grid min-w-0 gap-3 sm:grid-cols-2">
-        {treatment}
+      {(extra || children) && <div className="col-span-full grid min-w-0 gap-3 sm:grid-cols-2">
         {extra}
         {children}
       </div>}

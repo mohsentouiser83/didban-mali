@@ -138,7 +138,7 @@ export function ServiceInvoiceDetail({orderId,invoiceId}:{orderId:string;invoice
       <TradeDocumentDetail document={invoice} order={order.data} scope={scope} listPage={0} label="فاکتور خرید خدمات" sections={[
         { value: 'posting', label: 'ثبت حسابداری', content: posting && <PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={0} services /> },
         { value: "tax", label: "مالیات", content: invoice.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={invoice} revision={revision}/> },
-        { value: "returns", label: "برگشت‌ها", content: invoice.status==='posted'&&<DocumentReturnsPanel scope={scope} invoice={invoice} onPosted={refresh}/> },
+        { value: "returns", label: "برگشت‌ها", content: invoice.status==='posted'&&can('purchase_returns','view')&&can('journals','view')&&<DocumentReturnsPanel scope={scope} invoice={invoice} onPosted={refresh}/> },
         { value: "settlements", label: "تسویه‌ها", content: invoice.status==='posted'&&order.data&&can('settlements','view')&&can('settlement_adjustments','view')&&<SettlementAdjustmentsPanel invoice={invoice} partyId={order.data.counterparty_id} kind="purchase" onPosted={refresh}/> }
       ]}/>
     </>:<EmptyState title="پیش‌نویس فاکتور خدمات در دسترس نیست."/>}

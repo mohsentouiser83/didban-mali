@@ -32,6 +32,7 @@ import { StudioEvidenceDialog, type StudioEvidenceSelection } from './report-stu
 import { ReportDashboardDialog } from './report-dashboard-dialog';
 import { StudioEditor } from './report-studio-editor';
 import { StudioCoverage, StudioResult } from './report-studio-result';
+import { reportArchiveBatch } from './report-archive';
 import { ReportTable } from './standard-report-panel';
 
 type Selection = { id: string; version: number; latest: number };
@@ -102,8 +103,8 @@ export function ReportStudioView({ initialReportId, initialVersion, initialCreat
           onVersion={(version) => setSelection({ ...selection, version })} onApproved={(result) => { record.setData(result); list.reload(); }} />
       ) : null
     ) : <Panel className="space-y-3" aria-label="گزارش‌های ذخیره‌شده">
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" statistics={reportStatistics} emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گزارشی ذخیره نشده است" />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
-        <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id} statistics={{ groups: [item.presentation, item.mode] }} detail={() => openReport(item)}>
+      {list.loading && !list.data ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" onBatchComplete={list.reload} statistics={reportStatistics} emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گزارشی ذخیره نشده است" />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
+        <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id} batch={reportArchiveBatch(id, item)} statistics={{ groups: [item.presentation, item.mode] }} detail={() => openReport(item)}>
           <TD className="min-w-40 font-medium">{item.title}{item.access_default ? <p className="text-xs text-muted">پیش‌فرض دسترسی</p> : null}</TD>
           <TD>{item.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD><TD>{item.mode === 'live' ? 'زنده' : 'ثابت'}</TD>
           <TD>{toPersianDigits(String(item.version))}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${item.title}`} actions={[{ id: 'view', label: "مشاهده", onSelect: () => openReport(item) }]}/></TD>

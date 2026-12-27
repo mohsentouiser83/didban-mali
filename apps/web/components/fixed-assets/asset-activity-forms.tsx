@@ -2,6 +2,8 @@
 import { ChoiceField } from '@/components/ui/choice-field';
 import { useState,useRef } from 'react';
 import { Button } from '@/components/ui/button';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import { errorMessage } from '@/lib/api/messages';
 import { Dialog } from '@/components/ui/dialog';
 import { AmountField } from '@/components/ui/amount-field';
 import { FormMessage,TextField,TextAreaField } from '@/components/ui/field';
@@ -56,23 +58,35 @@ export function CustodyDialog({position,onClose,onSaved}:{position:AssetPosition
     <TextAreaField id="asset-custody-evidence" label="مدرک تحویل و انتقال" required value={evidence} onChange={event=>setEvidence(event.target.value)} maxLength={240} error={form.fieldErrors.evidence}/><FormMessage>{form.formError}</FormMessage></div></Dialog>;
 }
 
-export function RetirementDialog({mode,position,previous,onClose,onSaved}:{mode:"sale"|"disposal";position:AssetPosition;previous?:Retirement;onClose:()=>void;onSaved:()=>void}){
+export function RetirementDialog({mode,position,previous,onClose,onSaved}:{mode:"sale"|"disposal";position?:AssetPosition;previous?:Retirement;onClose:()=>void;onSaved:(assetId:string)=>void}){
   const {company:{company_id:id},can}=useCompany();
+  const available = useResource(position ? null : `available-assets:${id}`, signal => fixedAssetsApi.sales(id, signal, true));
+  const [assetId, setAssetId] = useState(position?.asset.id ?? '');
+  const asset = position?.asset ?? available.data?.find(row => row.asset_id === assetId);
   const [date,setDate]=useState(previous?journalDateInput(previous.retired_on):journalDateInput()),[reason,setReason]=useState(previous?.reason??''),[evidence,setEvidence]=useState(previous?.evidence??''),[proceeds,setProceeds]=useState(mode==='sale'&&previous?.proceeds_irr!=='0'?previous?.proceeds_irr??'':'0'),[kind,setKind]=useState<'bank_account'|'cash_box'>(previous?.instrument_kind??'bank_account'),[instrument,setInstrument]=useState(previous?.instrument_id??'');
   const hasProceeds=validRial(proceeds)&&BigInt(proceeds)>0n;
   const instruments=useResource(hasProceeds&&can(kind==='bank_account'?'bank_accounts':'cashboxes','view')?`asset-retirement-instruments:${id}:${kind}`:null,signal=>masterApi.list(id,kind,signal));
   const form=useFormSubmit('retirement');
   async function save(){
     const iso=journalDateToIso(date),errors:Record<string,string>={};
+    if (!asset) errors.asset_id = 'دارایی را انتخاب کنید.';
     if(!iso)errors.retired_on='تاریخ معتبر وارد کنید.';if(!reason.trim())errors.reason='علت الزامی است.';if(!evidence.trim())errors.evidence='مدرک الزامی است.';if(!validRial(proceeds)||(mode==='sale'&&!hasProceeds))errors.proceeds_irr='مبلغ مثبت و معتبر وارد کنید.';if(hasProceeds&&!instrument)errors.instrument_id='حساب دریافت را انتخاب کنید.';
     if(!iso||Object.keys(errors).length){form.reject(errors);return;}
-    const result=await form.submit(()=>fixedAssetsApi.prepareRetirement(id,position.asset.id,{version:previous?.journal.version??null,retired_on:iso,reason,evidence,proceeds_irr:proceeds,instrument_kind:hasProceeds?kind:null,instrument_id:hasProceeds?instrument:null}));if(result)onSaved();
+    const result=await form.submit(()=>fixedAssetsApi.prepareRetirement(id,assetId,{version:previous?.journal.version??null,retired_on:iso,reason,evidence,proceeds_irr:proceeds,instrument_kind:hasProceeds?kind:null,instrument_id:hasProceeds?instrument:null}));if(result)onSaved(assetId);
   }
-  return <Dialog open title={mode==="sale"?"آماده‌سازی فروش دارایی":"آماده‌سازی خروج بدون دریافت"} onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>آماده‌سازی پیش‌نویس</Button>}><div className="grid gap-3">
+  const unavailable = !position && !available.data?.length;
+  return <Dialog open title={mode==="sale"?"آماده‌سازی فروش دارایی":"آماده‌سازی خروج بدون دریافت"} onClose={()=>{if(!form.busy)onClose();}} footer={!unavailable && <Button busy={form.busy} onClick={save}>آماده‌سازی پیش‌نویس</Button>}><div className="grid gap-3">
+    {unavailable ? available.loading ? <SkeletonRows /> : available.error ?
+      <ErrorState message={errorMessage(available.error)} action={<Button onClick={available.reload}>تلاش مجدد</Button>} /> :
+      <EmptyState title="دارایی آمادهٔ فروش در دسترس نیست." /> : <>
+    {!position && <SelectField id="retirement-asset_id" label="دارایی" required value={assetId}
+      placeholder="انتخاب دارایی" disabled={form.busy} error={form.fieldErrors.asset_id}
+      options={(available.data ?? []).map(row => ({ value: row.asset_id, label: row.name + ' · ' + row.code }))}
+      onChange={event => { setAssetId(event.target.value); setInstrument(''); form.clearFieldErrors(['asset_id', 'instrument_id']); }} />}
     <TextField id="retirement-retired_on" label="تاریخ خروج (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={form.fieldErrors.retired_on}/>
     {mode==="sale"&&<AmountField id="retirement-proceeds_irr" label="وجه دریافتی فروش (ریال)" required value={proceeds} onValueChange={setProceeds} error={form.fieldErrors.proceeds_irr}/>}
-    {hasProceeds&&<><ChoiceField label="نوع دریافت" value={kind} options={[{value:"bank_account",label:"بانک"},{value:"cash_box",label:"صندوق"}]} onChange={value=>{setKind(value);setInstrument("");}}/><SelectField id="retirement-instrument_id" label="حساب دریافت" required value={instrument} placeholder="انتخاب حساب" options={(instruments.data??[]).filter(row=>row.is_active&&row.currency_code==='IRR'&&(row.branch_id===position.asset.branch_id||!row.branch_id)).map(row=>({value:row.id,label:row.name}))} onChange={event=>setInstrument(event.target.value)} error={form.fieldErrors.instrument_id}/></>}
-    <TextAreaField id="retirement-reason" label="علت خروج" required value={reason} onChange={event=>setReason(event.target.value)} maxLength={240} error={form.fieldErrors.reason}/><TextAreaField id="retirement-evidence" label="مدرک خروج یا فروش" required value={evidence} onChange={event=>setEvidence(event.target.value)} maxLength={240} error={form.fieldErrors.evidence}/><FormMessage>{form.formError}</FormMessage></div></Dialog>;
+    {hasProceeds&&<><ChoiceField label="نوع دریافت" value={kind} options={[{value:"bank_account",label:"بانک"},{value:"cash_box",label:"صندوق"}]} onChange={value=>{setKind(value);setInstrument("");}}/><SelectField id="retirement-instrument_id" label="حساب دریافت" required value={instrument} placeholder="انتخاب حساب" options={(instruments.data??[]).filter(row=>row.is_active&&row.currency_code==='IRR'&&(row.branch_id===asset?.branch_id||!row.branch_id)).map(row=>({value:row.id,label:row.name}))} onChange={event=>setInstrument(event.target.value)} error={form.fieldErrors.instrument_id}/></>}
+    <TextAreaField id="retirement-reason" label="علت خروج" required value={reason} onChange={event=>setReason(event.target.value)} maxLength={240} error={form.fieldErrors.reason}/><TextAreaField id="retirement-evidence" label="مدرک خروج یا فروش" required value={evidence} onChange={event=>setEvidence(event.target.value)} maxLength={240} error={form.fieldErrors.evidence}/><FormMessage>{form.formError}</FormMessage></>}</div></Dialog>;
 }
 
 export function ImpairmentDialog({position,onClose,onSaved}:{position:AssetPosition;onClose:()=>void;onSaved:(row:Impairment)=>void}){

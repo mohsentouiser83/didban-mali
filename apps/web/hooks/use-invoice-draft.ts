@@ -8,7 +8,7 @@ import { salesQuotesApi, type QuoteInput } from '@/lib/api/sales-quotes';
 import { createDirectInvoice, type DirectInvoiceInput } from '@/lib/api/trade-documents';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { invoiceCosts, type InvoiceCostDraft } from '@/lib/trade-documents';
-import type { InvoiceType } from '@/lib/trade-navigation';
+import { canBuyAssets as hasAssetAccess, type InvoiceType } from '@/lib/trade-navigation';
 import { orderDraftSubtotal, parseOrderDecimal, scaledTradeDecimal, tradeOrderPath } from '@/lib/trade-orders';
 import { useFormSubmit, type FieldErrors } from './use-form-submit';
 import { useResource } from './use-resource';
@@ -16,7 +16,6 @@ import { useTradeDocumentWarehouses } from './use-trade-documents';
 import { useTradeDraftRequestKey, useTradeOrderOptions } from './use-trade-orders';
 
 type Line = {
-  asset: boolean;
   category: string;
   key: string;
   itemId: string;
@@ -27,7 +26,7 @@ type Line = {
 };
 
 function newLine(): Line {
-  return { asset: false, category: '', key: crypto.randomUUID(), itemId: '', quantity: '1', price: '', discount: '', priceRuleId: null };
+  return { category: '', key: crypto.randomUUID(), itemId: '', quantity: '1', price: '', discount: '', priceRuleId: null };
 }
 
 export function useInvoiceSubmit(prefix: string, onBusy: (busy: boolean) => void) {
@@ -41,7 +40,7 @@ export function useInvoiceSubmit(prefix: string, onBusy: (busy: boolean) => void
   return form;
 }
 
-export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => void) {
+export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => void, assetsOnly = false) {
   const { company: { company_id: id, profile }, can } = useCompany();
   const router = useRouter();
   const toast = useToast();
@@ -49,8 +48,7 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
   const prefix = 'invoice-' + kind;
   const form = useInvoiceSubmit(prefix, onBusy);
   const options = useTradeOrderOptions();
-  const canBuyAssets = kind === 'purchase' && profile === 'commercial'
-    && can('asset_categories', 'view') && can('chart_of_accounts', 'view');
+  const canBuyAssets = assetsOnly && kind === 'purchase' && hasAssetAccess(can, profile);
   const categories = useResource(canBuyAssets ? `asset-categories:${id}` : null,
     signal => fixedAssetsApi.categories(id, signal));
   const [date, setDate] = useState(journalDateInput);
@@ -61,13 +59,13 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
   const [currency, setCurrency] = useState('');
   const [rate, setRate] = useState<FxRate | null>(null);
   const [lines, setLines] = useState<Line[]>(() => [newLine()]);
-  const hasAssets = lines.some(line => line.asset);
-  const needsWarehouse = !quote && lines.some(line => !line.asset);
+  const hasAssets = assetsOnly;
+  const needsWarehouse = !quote && !assetsOnly;
   const warehouses = useTradeDocumentWarehouses(id, needsWarehouse && can('warehouses', 'view'));
   const [costs, setCosts] = useState<InvoiceCostDraft[]>([]);
   const requestKey = useTradeDraftRequestKey();
   const eligible = (warehouses.data ?? []).filter(row => !row.branch_id || !branch || row.branch_id === branch);
-  const subtotal = lines.every(line => line.itemId && (!line.asset || line.category)
+  const subtotal = lines.every(line => line.itemId && (!assetsOnly || line.category)
     && (!currency || parseOrderDecimal(line.price) !== parseOrderDecimal(line.discount || '0'))) ? orderDraftSubtotal(lines.map(line => ({
     quantity: line.quantity, unit_price_irr: line.price, unit_discount: line.discount,
   }))) : null;
@@ -79,12 +77,11 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
   function update(key: string, changes: Partial<Line>) {
     const field = `lines.${lines.findIndex(line => line.key === key)}`;
     const fields: Record<string, string> = {
-      asset: 'asset_category_id', category: 'asset_category_id',
+      category: 'asset_category_id',
       itemId: 'item_id', price: currency ? 'unit_price_currency' : 'unit_price_irr',
       quantity: 'quantity', discount: 'unit_discount', priceRuleId: 'price_rule_id',
     };
     const changed = Object.keys(changes).map(name => `${field}.${fields[name]}`);
-    if ('asset' in changes) changed.push('warehouse_id', 'currency_code', 'costs', field + '.quantity');
     if ('price' in changes) changed.push(`${field}.unit_discount`);
     form.clearFieldErrors(changed);
     setLines(current => current.map(line => line.key === key ? { ...line, priceRuleId: null, ...changes } : line));
@@ -110,7 +107,7 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
       const field = `lines.${index}`;
       if (!line.itemId) errors[field + '.item_id'] = 'کالا را انتخاب کنید.';
       if (!quantity || quantity === '0') errors[field + '.quantity'] = 'مقدار مثبت وارد کنید.';
-      if (line.asset) {
+      if (assetsOnly) {
         if (!line.category) errors[field + '.asset_category_id'] = 'گروه دارایی را انتخاب کنید.';
         assetCount += Number(quantity);
         if (!Number.isInteger(Number(quantity)) || assetCount > 1000) {
@@ -121,14 +118,14 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
       if (discount === null) errors[field + '.unit_discount'] = 'تخفیف معتبر وارد کنید.';
       if (price !== null && discount !== null) {
         const net = scaledTradeDecimal(price) - scaledTradeDecimal(discount);
-        if (line.asset && quantity && (net < 1000000n || net * BigInt(quantity.split('.')[0]) % 1000000n)) {
+        if (assetsOnly && quantity && (net < 1000000n || net * BigInt(quantity.split('.')[0]) % 1000000n)) {
           errors[field + '.unit_price_irr'] = 'بهای ردیف باید به ریال صحیح و برای هر واحد حداقل یک ریال باشد.';
         }
         if (net < 0n || (currency && net === 0n)) {
           errors[field + '.unit_discount'] = currency ? 'تخفیف باید کمتر از قیمت واحد باشد.' : 'تخفیف نمی‌تواند از قیمت واحد بیشتر باشد.';
         }
       }
-      return { item_id: line.itemId, quantity: quantity ?? '', price: price ?? '', discount, rule: line.priceRuleId, category: line.asset ? line.category : '' };
+      return { item_id: line.itemId, quantity: quantity ?? '', price: price ?? '', discount, rule: line.priceRuleId, category: assetsOnly ? line.category : '' };
     });
     const normalizedCosts = invoiceCosts(costs, errors, party);
     if (Object.keys(errors).length || !iso) return form.reject(errors);

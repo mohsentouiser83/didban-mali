@@ -103,6 +103,35 @@ class MonthlyWork(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class PayrollAnnualRules(Base):
+    __tablename__ = "payroll_annual_rules"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rules: Mapped[dict] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class PayrollBenefitApproval(Base):
+    __tablename__ = "payroll_benefit_approvals"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    employee_id: Mapped[uuid.UUID] = _uuid()
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger)
+    kind: Mapped[str] = mapped_column(String(12))
+    fiscal_month: Mapped[int | None] = mapped_column(SmallInteger)
+    branch_id: Mapped[uuid.UUID | None] = _uuid()
+    rules_version: Mapped[int] = mapped_column(Integer)
+    digest: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    approved_by: Mapped[uuid.UUID] = _uuid()
+    membership_id: Mapped[uuid.UUID] = _uuid()
+    approved_at: Mapped[datetime] = _created()
+
+
 class PayrollSlip(Base):
     __tablename__ = "payroll_slips"
 

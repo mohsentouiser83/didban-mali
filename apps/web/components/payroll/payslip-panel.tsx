@@ -44,7 +44,7 @@ export function PayslipPanel({person,agreements,period,work,slip,canWork}:{
   const canPost=!outdated&&can('payslips','approve')&&can('payslips','post')&&can('journals','approve')&&can('journals','post');
   return <Panel className="grid gap-4"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>فیش حقوق و سند تعهد ماهانه</PanelTitle>{period.valid&&!slip.loading&&!slip.error&&person.is_active&&can('payslips','create')&&record?.journal.status!=='posted'&&(!work.data?.version||work.data.confirmed)&&<div className="flex flex-wrap gap-2">{record&&!record.evidence.calculation&&<Button onClick={()=>setEditor("regular")}>بازآماده‌سازی فیش دوره</Button>}{allowTermination&&<Button onClick={()=>setEditor("termination")}>{record?"بازآماده‌سازی تسویه پایان خدمت":"تهیه تسویه پایان خدمت"}</Button>}</div>}</div>
     <PayrollPeriodFields {...period}/>
-    {outdated&&<FormMessage tone="warning">کارکرد تغییر کرده است. فیش را از بخش کارکرد ماهانه دوباره محاسبه و تأیید کنید.</FormMessage>}
+    {outdated&&<FormMessage tone="warning">کارکرد تغییر کرده است. فیش را از بخش محاسبات حقوق دوباره محاسبه و تأیید کنید.</FormMessage>}
     {slip.loading?<SkeletonRows/>:slip.error?<ErrorState message={errorMessage(slip.error)} action={<Button onClick={slip.reload}>تلاش مجدد</Button>}/>:record?<><div className="flex items-center gap-3"><Badge tone={record.journal.status==='posted'?'success':'warning'}>{record.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge><span className="text-sm text-muted">{record.evidence.payment_due_date?formatDate(record.evidence.payment_due_date):'سررسید نامشخص'}</span></div>
     <div className="grid gap-3 sm:grid-cols-3">{[['حقوق ناخالص',record.evidence.amounts.gross_irr],['خالص پرداختنی',record.evidence.amounts.net_irr],['بیمه سهم کارفرما',record.evidence.amounts.employer_insurance_irr]].map(([label,value])=><div key={label} className="rounded-control border border-border bg-surface p-3"><p className="text-sm text-muted">{label}</p><p className="mt-1 font-medium">{formatOrderAmount(value)}</p></div>)}</div>
     <SectionTabs label="فیش حقوق" sections={[
@@ -55,7 +55,7 @@ export function PayslipPanel({person,agreements,period,work,slip,canWork}:{
       {value: 'journal', label: 'سند حسابداری', content: <><JournalPostingReview journal={record.journal}/>
     {record.journal.status==='draft'&&canPost&&<div><PayrollPosting journal={record.journal} onPost={()=>payrollApi.post(id,person.id,year,month,record.journal)} onSaved={()=>{slip.reload();work.reload();toast.success('سند حقوق ثبت قطعی شد.');}}/></div>}</>},
       {value: 'payments', label: 'پرداخت‌ها', content: record.journal.status==='posted'&&<PaymentsPanel key={record.id} person={person} slip={record}/>}
-    ]}/></>:period.valid?<p className="text-sm text-muted">فیش این دوره از بخش کارکرد ماهانه تهیه می‌شود.</p>:<p className="text-danger text-sm">سال مالی معتبر وارد کنید.</p>}
+    ]}/></>:period.valid?<p className="text-sm text-muted">فیش این دوره از بخش محاسبات حقوق تهیه می‌شود.</p>:<p className="text-danger text-sm">سال مالی معتبر وارد کنید.</p>}
     <DialogPresence>{editor&&<PayslipDialog mode={editor} person={person.id} year={year} month={month} previous={record??undefined} agreements={agreements} onClose={()=>setEditor(null)} onSaved={()=>{setEditor(null);slip.reload();toast.success('پیش‌نویس فیش آماده شد.');}}/>}</DialogPresence>
   </Panel>;
 }

@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { listInvoiceRegister } from '@/lib/api/trade-documents';
-import { invoiceSources, type RegisterSource } from '@/lib/trade-navigation';
+import { invoiceSources, type RegisterMode, type RegisterSource } from '@/lib/trade-navigation';
 import { useResource } from './use-resource';
 
 const pageSize = 50;
 type Offsets = Record<string, number>;
 
-async function loadPage(id: string, sources: RegisterSource[], returns: boolean, offsets: Offsets, signal: AbortSignal) {
-  const batches = await Promise.all(sources.map(async ({ kind, services }) => {
+async function loadPage(id: string, sources: RegisterSource[], mode: RegisterMode, offsets: Offsets, signal: AbortSignal) {
+  const batches = await Promise.all(sources.map(async (register) => {
+    const { kind, services } = register;
     const source = services ? 'services' : kind;
-    const rows = await listInvoiceRegister(id, kind, returns, pageSize + 1, offsets[source] ?? 0, signal, services);
+    const rows = await listInvoiceRegister(id, register, mode, pageSize + 1, offsets[source] ?? 0, signal);
     return rows.map(row => ({ ...row, kind, source }));
   }));
   const ordered = batches.flat().sort((a, b) =>
@@ -22,13 +23,15 @@ async function loadPage(id: string, sources: RegisterSource[], returns: boolean,
   return { rows, next: ordered.length > pageSize ? next : null };
 }
 
-export function useInvoiceRegister(returns: boolean, source?: RegisterSource) {
+export function useInvoiceRegister(mode: RegisterMode, source?: RegisterSource) {
   const { company: { company_id: id }, can } = useCompany();
-  const sources = source ? [source] : invoiceSources(can, returns);
+  const sources = source?.assetsOnly || source?.services
+    ? [source]
+    : invoiceSources(can, mode).filter(item => !source || item.kind === source.kind);
   const [pages, setPages] = useState<Offsets[]>([{}]);
   const offsets = pages[pages.length - 1];
-  const resource = useResource(sources.length ? JSON.stringify(['invoices', id, returns, sources, offsets]) : null,
-    signal => loadPage(id, sources, returns, offsets, signal));
+  const resource = useResource(sources.length ? JSON.stringify(['invoices', id, mode, sources, offsets]) : null,
+    signal => loadPage(id, sources, mode, offsets, signal));
   const next = resource.data?.next;
   return {
     ...resource, page: pages.length, hasNext: Boolean(next),

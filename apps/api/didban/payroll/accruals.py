@@ -108,6 +108,8 @@ def work_source(
     access: CompanyAccess,
     worker: MasterDataRecord,
     period: FiscalMonth,
+    *,
+    allow_empty: bool = False,
 ) -> WorkSource:
     agreement = EmploymentAgreement
     history = list(
@@ -134,7 +136,7 @@ def work_source(
                     applicable[day] = term.version
                 break
         day += timedelta(days=1)
-    if not applicable:
+    if not applicable and not allow_empty:
         raise InvalidInputError(
             "the employee needs employment evidence for this month", field_name="fiscal_month"
         )

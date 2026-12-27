@@ -126,8 +126,7 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
                       id: 'payment', label: direction === 'receipt' ? 'ثبت دریافت' : 'ثبت پرداخت',
                       onSelect: () => setCreating(row),
                     }] : []}
-                    work={canFollowUp ? row.work : undefined} workLabel="ثبت پیگیری"
-                    automation={canFollowUp && row.open_irr !== '0' ? { kind: 'invoice', invoice: row, direction } : undefined} />
+                    work={canFollowUp ? row.work : undefined} workLabel="ثبت پیگیری" />
                 </TD>}
               </TR>;
             })}</tbody>

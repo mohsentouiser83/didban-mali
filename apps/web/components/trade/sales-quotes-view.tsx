@@ -37,7 +37,7 @@ export function SalesQuotesView() {
   const items=useResource(can('items','view')?`quote-items:${id}`:null,(signal)=>masterApi.stockItems(id, signal));
   return <>
     <PageHeader icon={<TagIcon size={24}/>} title="پیش‌فاکتورهای فروش"
-      actions={can('sales_quotes','create') && <ButtonLink variant="primary" href={`/companies/${id}/trade/new?type=quote`}>پیش‌فاکتور جدید</ButtonLink>}/>
+      actions={can('sales_quotes','create') && <ButtonLink variant="primary" href={`/companies/${id}/sales/quotes/new`}>پیش‌فاکتور جدید</ButtonLink>}/>
     <Panel className="flex flex-col gap-3">
       {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="پیش‌فاکتورهای فروش"
         statistics={{ metrics: [

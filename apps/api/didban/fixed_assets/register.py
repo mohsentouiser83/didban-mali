@@ -228,7 +228,7 @@ def create_category(
     return row
 
 
-def _asset_query(access: CompanyAccess) -> Select:
+def scoped_assets(access: CompanyAccess) -> Select:
     query = select(FixedAsset).where(FixedAsset.company_id == access.company_id)
     if access.branch_scope != "all":
         query = query.where(FixedAsset.branch_id.in_(access.branch_ids))
@@ -237,7 +237,7 @@ def _asset_query(access: CompanyAccess) -> Select:
 
 def asset(session: Session, access: CompanyAccess, asset_id: uuid.UUID) -> FixedAsset:
     access.require("asset_register", "view")
-    row = session.scalar(_asset_query(access).where(FixedAsset.id == asset_id))
+    row = session.scalar(scoped_assets(access).where(FixedAsset.id == asset_id))
     if row is None:
         raise NotFoundError("fixed asset not found")
     return row
@@ -249,33 +249,55 @@ def assets(
     *,
     offset: int,
     limit: int,
+    scope: Literal["all", "opening", "depreciation"] = "all",
 ) -> list[FixedAsset]:
     access.require("asset_register", "view")
-    return list(
-        session.scalars(_asset_query(access).order_by(FixedAsset.code).offset(offset).limit(limit))
-    )
+    query = scoped_assets(access)
+    if scope == "opening":
+        query = query.where(FixedAsset.basis == "opening")
+    elif scope == "depreciation":
+        access.require("asset_depreciation", "view")
+        query = query.join(
+            FixedAssetService,
+            and_(
+                FixedAssetService.company_id == FixedAsset.company_id,
+                FixedAssetService.asset_id == FixedAsset.id,
+            ),
+        ).where(
+            FixedAssetService.method != "nondepreciable",
+            ~_posted_retirement().where(
+                FixedAssetRetirement.company_id == FixedAsset.company_id,
+                FixedAssetRetirement.asset_id == FixedAsset.id,
+            ).exists(),
+        )
+    return list(session.scalars(query.order_by(FixedAsset.code).offset(offset).limit(limit)))
 
 
 def commissioning(session: Session, row: FixedAsset) -> FixedAssetService | None:
     return session.get(FixedAssetService, (row.company_id, row.id))
 
 
-def posted_retirement(session: Session, row: FixedAsset) -> date | None:
-    return session.scalar(
+def _posted_retirement() -> Select:
+    return (
         select(FixedAssetRetirement.retired_on)
         .join(
             Journal,
             and_(
-                Journal.company_id == row.company_id,
+                Journal.company_id == FixedAssetRetirement.company_id,
                 Journal.fixed_asset_retirement_id == FixedAssetRetirement.id,
             ),
         )
         .where(
-            FixedAssetRetirement.company_id == row.company_id,
-            FixedAssetRetirement.asset_id == row.id,
             Journal.posted_at.is_not(None),
         )
     )
+
+
+def posted_retirement(session: Session, row: FixedAsset) -> date | None:
+    return session.scalar(_posted_retirement().where(
+        FixedAssetRetirement.company_id == row.company_id,
+        FixedAssetRetirement.asset_id == row.id,
+    ))
 
 
 def _custody(row: FixedAsset) -> Select:

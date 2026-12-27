@@ -326,6 +326,9 @@ def test_service_invoice_posts_without_receipt_and_settles_through_trade_payable
     assert items[0]["open_irr"] == expected
     register = f"{books.base}/trade/purchase/invoice-register"
     assert not _ok(manager.get(register))
+    assert _ok(manager.get(register, params={"return_sources": True})) == []
+    [source] = _ok(manager.get(register, params={"return_sources": True, "services": True}))
+    assert source["invoice_id"] == draft["invoice_id"]
     assert (
         _ok(manager.get(register, params={"services": True}))[0]["invoice_id"]
         == draft["invoice_id"]
@@ -510,6 +513,12 @@ def test_purchase_units_reserve_the_exact_debit_and_register_atomically(books: T
     manager, base = books.manager, books.base
     result, path = _asset_purchase(books)
     invoice = result["invoice"]
+    register_path = f"{base}/trade/purchase/invoice-register"
+    rows = _ok(manager.get(register_path, params={"assets_only": True}))
+    assert [row["invoice_id"] for row in rows] == [invoice["id"]]
+    assert rows[0]["has_assets"]
+    assert _ok(manager.get(register_path, params={"exclude_assets": True})) == []
+    assert _ok(manager.get(register_path, params={"return_sources": True})) == []
     line = invoice["lines"][0]
     register = f"{base}/fixed-assets"
     units = f"{register}/purchases/{result['order_id']}/{invoice['id']}/lines/{line['id']}"
@@ -568,6 +577,11 @@ def test_mixed_purchase_matches_only_stock_and_capitalizes_asset_vat(books: Trad
 
     manager = books.manager
     result, path = _asset_purchase(books, mixed=True)
+    register = f"{books.base}/trade/purchase/invoice-register"
+    assert _ok(manager.get(register, params={"exclude_assets": True})) == []
+    assert _ok(manager.get(register, params={"assets_only": True}))[0]["invoice_id"] == (
+        result["invoice"]["id"]
+    )
     asset, goods = result["invoice"]["lines"]
     _ok(_approve_rule(books, _rule(books)))
     evidence = {

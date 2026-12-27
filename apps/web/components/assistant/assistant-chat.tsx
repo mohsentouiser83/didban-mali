@@ -19,6 +19,7 @@ import { SelectField, ViewTabs } from '@/components/ui/selection';
 import { ErrorState } from '@/components/ui/states';
 import { Badge } from '@/components/ui/badge';
 import { useAssistantWork } from '@/hooks/use-assistant-work';
+import { useVoiceRecorder } from '@/hooks/use-voice-recorder';
 import { cn } from '@/lib/cn';
 import { useResource } from '@/hooks/use-resource';
 import { assistantApi, type AssistantRequest, type Batch, type VoiceNote } from '@/lib/api/assistant';
@@ -60,7 +61,7 @@ export function AssistantChat({ navigation, children, header, startOnDashboard, 
   const [batchQuestion, setBatchQuestion] = useState<{ batch: Batch; request: AssistantRequest } | null>(null);
   const [voiceReview, setVoiceReview] = useState<VoiceNote | null>(null);
   const [sourceReview, setSourceReview] = useState<string | null>(null);
-  const [attachment, setAttachment] = useState<'voice' | 'file' | null>(null);
+  const [attachment, setAttachment] = useState(false);
   const [visitedWork, setVisitedWork] = useState(!chat);
   if (!chat && !visitedWork) setVisitedWork(true);
   const [visited, setVisited] = useState(chat);
@@ -82,10 +83,12 @@ export function AssistantChat({ navigation, children, header, startOnDashboard, 
         setBatchQuestion(null);
         setVoiceReview(null);
         setSourceReview(null);
-        setAttachment(null);
+        setAttachment(false);
       }
     }
   }
+  const voice = useVoiceRecorder(chat && can('reports', 'view') ? `${userId}:${id}:${handledContinuation}` : null);
+  const voiceActive = voice.state.phase !== 'idle';
   const threads = useResource((visited || chat) && allowed ? `assistant-threads:${id}:${userId}` : null, (signal) => assistantApi.threads(id, signal));
   const currentThread = selectedThread === undefined ? threads.data?.[0] ?? null : selectedThread;
   const thread = allowed ? currentThread : null;
@@ -105,11 +108,11 @@ export function AssistantChat({ navigation, children, header, startOnDashboard, 
     !batches.data?.length && !busy && !pending;
 
   useEffect(() => {
-    if (chat && !loading && !blocked && !loadError && window.matchMedia('(pointer: fine)').matches &&
+    if (chat && !voiceActive && !loading && !blocked && !loadError && window.matchMedia('(pointer: fine)').matches &&
         !document.activeElement?.matches('[role="tab"], dialog *')) {
       input.current?.focus({ preventScroll: true });
     }
-  }, [chat, loading, blocked, loadError]);
+  }, [chat, voiceActive, loading, blocked, loadError]);
   useLayoutEffect(() => { pinned.current = true; }, [handledContinuation]);
   useLayoutEffect(() => {
     const log = scroll.current;
@@ -164,6 +167,24 @@ export function AssistantChat({ navigation, children, header, startOnDashboard, 
   function editMessage(value: string) {
     setMessage(value);
     setError('');
+    if (voice.state.phase === 'idle' && voice.state.error) voice.cancel();
+  }
+  async function sendVoice() {
+    if (disabled || voice.state.phase !== 'ready' || !can('reports', 'view')) return;
+    const { file, key } = voice.state;
+    pinned.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const current = await ensureThread();
+      await assistantApi.uploadVoice(id, current, file, key);
+      voice.cancel();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+      refresh();
+    }
   }
   async function send(text: string) {
     if (!text.trim() || pending || busy || blocked || loading || loadError) return;
@@ -242,11 +263,11 @@ export function AssistantChat({ navigation, children, header, startOnDashboard, 
       <div className="mx-auto flex w-full max-w-4xl shrink-0 items-center justify-end gap-1 px-4 py-1 sm:px-6">
         {thread && <Button variant="ghost" className="me-auto px-2 sm:px-3" icon={<AddIcon size={20} aria-hidden />}
           aria-label="گفت‌وگوی جدید" title="گفت‌وگوی جدید"
-          disabled={disabled || !!message.trim()} onClick={() => chooseThread(null)}>
+          disabled={disabled || voiceActive || !!message.trim()} onClick={() => chooseThread(null)}>
           <span className="max-[360px]:sr-only">گفت‌وگوی جدید</span>
         </Button>}
         <Button variant="ghost" className="px-2 sm:px-3" icon={<HistoryIcon size={20} aria-hidden />}
-          disabled={busy || loading || !!message.trim() || !threads.data?.length} onClick={() => setHistoryOpen(true)}>
+          disabled={busy || voiceActive || loading || !!message.trim() || !threads.data?.length} onClick={() => setHistoryOpen(true)}>
           تاریخچه
         </Button>
       </div>
@@ -310,7 +331,7 @@ export function AssistantChat({ navigation, children, header, startOnDashboard, 
       {blocked && <p className="mb-2 text-xs text-warning">ابتدا مورد در انتظار بررسی را تکمیل کنید.</p>}
       {error && <p role="alert" className="mb-2 text-sm text-danger">{error}</p>}
       <ChatComposer input={input} message={message} setMessage={editMessage} disabled={disabled} busy={busy} centered={empty}
-        onAttach={setAttachment} onSend={() => void send(message)}
+        voice={voice} onSendVoice={() => void sendVoice()} onAttach={() => setAttachment(true)} onSend={() => void send(message)}
         placeholder="پیام خود را بنویسید…" />
       </div>
     </main>}
@@ -333,7 +354,7 @@ export function AssistantChat({ navigation, children, header, startOnDashboard, 
     <DialogPresence>{question && <AssistantAnswer key={`${question.id}:${question.version}`} request={question} onClose={() => setQuestion(null)} onAnswer={answer} />}</DialogPresence>
     <DialogPresence>{batchQuestion && <AssistantAnswer key={`${batchQuestion.request.id}:${batchQuestion.request.version}`} request={batchQuestion.request} onClose={() => setBatchQuestion(null)} onAnswer={answerBatch} />}</DialogPresence>
     <DialogPresence>{currentVoice && <VoiceReview key={`${currentVoice.id}:${currentVoice.version}`} note={currentVoice} onClose={() => setVoiceReview(null)} onDone={() => { setVoiceReview(null); refresh(); }} />}</DialogPresence>
-    <DialogPresence>{attachment && <AssistantAttachment kind={attachment} onClose={() => setAttachment(null)} ensureThread={ensureThread} onUpdated={refresh} />}</DialogPresence>
+    <DialogPresence>{attachment && <AssistantAttachment onClose={() => setAttachment(false)} ensureThread={ensureThread} onUpdated={refresh} />}</DialogPresence>
   </div>;
 }
 

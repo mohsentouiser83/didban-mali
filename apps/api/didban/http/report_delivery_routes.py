@@ -108,6 +108,11 @@ def retry(
 
 
 @router.post("/{delivery_id}/revoke")
-def revoke(company_id: uuid.UUID, actor: CurrentActor, delivery_id: uuid.UUID) -> delivery.Delivery:
+def revoke(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    delivery_id: uuid.UUID,
+    version: Annotated[int | None, Query(ge=1)] = None,
+) -> delivery.Delivery:
     with company_scope(actor, company_id) as (session, access):
-        return delivery.get(session, access, delivery_id, revoke=True)
+        return delivery.get(session, access, delivery_id, revoke=True, expected_version=version)

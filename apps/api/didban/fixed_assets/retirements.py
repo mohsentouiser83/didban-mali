@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
@@ -20,6 +20,7 @@ from didban.ledger.journal_inputs import DraftInput, LineInput, money, required_
 from didban.ledger.journal_legs import LedgerLeg
 from didban.ledger.journal_references import get_accounts
 from didban.persistence.fixed_asset_models import FixedAsset, FixedAssetRetirement
+from didban.persistence.journal_models import Journal
 from didban.persistence.models import ChartAccountRole, FiscalMonth
 from didban.trade.orders import lock_current_membership
 
@@ -42,6 +43,52 @@ class RetirementInput:
 class RetirementRecord:
     item: FixedAssetRetirement
     journal: journals.JournalRecord
+
+
+@dataclass(frozen=True)
+class SaleRow:
+    asset_id: uuid.UUID
+    branch_id: uuid.UUID | None
+    code: str
+    name: str
+    retired_on: date | None
+    proceeds_irr: str | None
+    status: Literal["draft", "posted"] | None
+
+
+def list_sales(
+    session: Session, access: CompanyAccess, *, available: bool, offset: int, limit: int,
+) -> list[SaleRow]:
+    access.require("asset_register", "view")
+    access.require("asset_retirement", "view")
+    if available:
+        access.require("asset_retirement", "create")
+        access.require("treasury", "create")
+    entry = FixedAssetRetirement
+    query = register.scoped_assets(access).outerjoin(
+        entry, and_(entry.company_id == FixedAsset.company_id, entry.asset_id == FixedAsset.id),
+    )
+    if available:
+        assets = session.scalars(
+            query.where(entry.id.is_(None)).order_by(FixedAsset.code).offset(offset).limit(limit)
+        )
+        return [
+            SaleRow(asset.id, asset.branch_id, asset.code, asset.name, None, None, None)
+            for asset in assets
+        ]
+    sales = query.add_columns(entry, Journal.posted_at).join(
+        Journal, and_(
+            Journal.company_id == entry.company_id,
+            Journal.fixed_asset_retirement_id == entry.id,
+        ),
+    ).where(entry.proceeds_irr > 0).order_by(entry.retired_on.desc(), entry.id.desc())
+    return [
+        SaleRow(
+            asset.id, asset.branch_id, asset.code, asset.name, sale.retired_on,
+            money(sale.proceeds_irr), "posted" if posted_at else "draft",
+        )
+        for asset, sale, posted_at in session.execute(sales.offset(offset).limit(limit))
+    ]
 
 
 def _entry(session: Session, row: FixedAsset) -> FixedAssetRetirement | None:

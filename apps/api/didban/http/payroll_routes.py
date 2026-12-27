@@ -16,7 +16,15 @@ from didban.http.security import CurrentActor
 from didban.http.treasury_routes import ISODate
 from didban.ledger import journals
 from didban.ledger.journal_inputs import money
-from didban.payroll import accruals, calculation, monthly, payments, personnel, remittances
+from didban.payroll import (
+    accruals,
+    calculation,
+    entitlements,
+    monthly,
+    payments,
+    personnel,
+    remittances,
+)
 from didban.persistence.payroll_models import EmploymentAgreement
 
 router = APIRouter(
@@ -25,6 +33,9 @@ router = APIRouter(
 )
 remittance_router = APIRouter(
     prefix="/api/companies/{company_id}/payroll/remittances", tags=["payroll remittances"],
+)
+rules_router = APIRouter(
+    prefix="/api/companies/{company_id}/payroll/annual-rules", tags=["payroll"],
 )
 
 Version = Annotated[int, Field(ge=0, strict=True)]
@@ -268,6 +279,101 @@ class RulesRequest(BaseModel):
             **self.model_dump(exclude={"tax_bands"}),
             tax_bands=tuple(calculation.TaxBand(**row.model_dump()) for row in self.tax_bands),
         )
+
+
+class AnnualRules(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Version
+    minimum_daily_irr: Rial
+    annual_leave_days: Annotated[int, Field(ge=0, le=366, strict=True)]
+    severance_days: Annotated[int, Field(ge=1, le=366, strict=True)]
+    overtime_bps: Annotated[int, Field(ge=14_000, le=100_000, strict=True)]
+    include_fixed_benefits: Annotated[bool, Field(strict=True)]
+    evidence: Evidence
+
+
+class BenefitApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    digest: Digest
+
+
+class CalculationMonth(BaseModel):
+    month: int
+    start: date
+    end: date
+    closed: bool
+    status: Literal["missing", "stale", "outside", "terms", "rules", "posted", "calculated"]
+    amount_irr: str | None
+    approved_irr: str | None = None
+    approved_digest: str | None = None
+    work_version: int | None
+    work: dict | None
+    journal_id: uuid.UUID | None = None
+    journal_version: int | None = None
+    journal_digest: str | None = None
+
+
+class EntitlementOut(BaseModel):
+    company_id: uuid.UUID
+    employee_id: uuid.UUID
+    year: int
+    month: int | None
+    kind: entitlements.Kind
+    policy: str
+    rules: AnnualRules | None
+    year_days: int
+    rows: list[CalculationMonth]
+    details: dict
+    complete: bool
+    total_irr: str | None
+    approved_irr: str
+    balance_irr: str | None
+    locked: bool
+    digest: Digest
+    approved_at: datetime | None = None
+    approved_by: uuid.UUID | None = None
+
+
+@rules_router.get("/{year}")
+def get_annual_rules(
+    company_id: uuid.UUID, year: FiscalYear, actor: CurrentActor,
+) -> AnnualRules | None:
+    with company_scope(actor, company_id) as (session, access):
+        rules = entitlements.rules_for_year(session, access, year)
+        return AnnualRules(**rules) if rules else None
+
+
+@rules_router.put("/{year}")
+def save_annual_rules(
+    company_id: uuid.UUID, year: FiscalYear, body: AnnualRules, actor: CurrentActor,
+) -> AnnualRules:
+    with company_scope(actor, company_id) as (session, access):
+        return AnnualRules(**entitlements.save_rules(
+            session, access, year, entitlements.Rules(**body.model_dump()),
+        ))
+
+
+@router.get("/calculations/{year}/{kind}")
+def get_entitlement(
+    company_id: uuid.UUID, employee_id: uuid.UUID, year: FiscalYear, kind: entitlements.Kind,
+    actor: CurrentActor, month: Annotated[int | None, Query(ge=1, le=12)] = None,
+) -> EntitlementOut:
+    with company_scope(actor, company_id) as (session, access):
+        return EntitlementOut(**entitlements.preview(
+            session, access, employee_id, year, kind, month,
+        ))
+
+
+@router.post("/calculations/{year}/{kind}/approve")
+def approve_entitlement(
+    company_id: uuid.UUID, employee_id: uuid.UUID, year: FiscalYear,
+    kind: Literal["holiday", "severance", "leave"], body: BenefitApproval,
+    actor: CurrentActor, month: Annotated[int | None, Query(ge=1, le=12)] = None,
+) -> EntitlementOut:
+    with company_scope(actor, company_id) as (session, access):
+        return EntitlementOut(**entitlements.approve(
+            session, access, employee_id, year, kind, month, body.digest,
+        ))
 
 
 class CalculationRequest(BaseModel):

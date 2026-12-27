@@ -1,11 +1,9 @@
-import { MicrophoneIcon } from '@solar-icons/react/line-duotone/microphone';
 import { useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FileField } from '@/components/ui/field';
 import { ViewTabs } from '@/components/ui/selection';
 import { useCompany } from '@/components/workspace/company-access-provider';
-import { useVoiceRecorder } from '@/hooks/use-voice-recorder';
 import { assistantApi, type Intake } from '@/lib/api/assistant';
 import { errorMessage } from '@/lib/api/messages';
 import type { OrderKind } from '@/lib/api/trade-orders';
@@ -13,24 +11,23 @@ import type { OrderKind } from '@/lib/api/trade-orders';
 type AttachmentKind = 'voice' | 'file' | OrderKind;
 const maxBytes = 5 * 1024 * 1024;
 
-export function AssistantAttachment({ kind, onClose, ensureThread, onUpdated }: {
-  kind: 'voice' | 'file';
+export function AssistantAttachment({ onClose, ensureThread, onUpdated }: {
   onClose: () => void;
   ensureThread: () => Promise<string>;
   onUpdated: () => void;
 }) {
   const { company, can } = useCompany();
   const id = company.company_id;
-  const [mode, setMode] = useState<AttachmentKind>(kind);
+  const [mode, setMode] = useState<AttachmentKind>('file');
   const [files, setFiles] = useState<{ file: File; key: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(0);
   const uploaded = useRef<Intake[]>([]);
-  const recorder = useVoiceRecorder(file => selectFiles([file]));
   const invoice = mode === 'sale' || mode === 'purchase';
   const options = [
     { value: 'file' as const, label: 'فایل' },
+    ...(can('reports', 'view') ? [{ value: 'voice' as const, label: 'فایل صوتی' }] : []),
     ...(can('purchasing', 'create') ? [{ value: 'purchase' as const, label: 'صورت‌حساب خرید' }] : []),
     ...(can('sales', 'create') ? [{ value: 'sale' as const, label: 'صورت‌حساب فروش' }] : []),
   ];
@@ -76,23 +73,14 @@ export function AssistantAttachment({ kind, onClose, ensureThread, onUpdated }: 
 
   return <Dialog open title={mode === 'voice' ? 'ارسال پیام صوتی' : 'پیوست فایل'}
     onClose={() => { if (!busy) onClose(); }}
-    footer={<Button busy={busy} disabled={!files.length || !!invalid || recorder.recording || recorder.starting}
+    footer={<Button busy={busy} disabled={!files.length || !!invalid}
       onClick={() => void upload()}>{mode === 'file' ? 'ارسال فایل' : 'ارسال برای بررسی'}</Button>}>
     <div className="space-y-3">
-      {kind === 'file' && options.length > 1 && <ViewTabs label="نوع پیوست" value={mode} options={options}
+      {options.length > 1 && <ViewTabs label="نوع پیوست" value={mode} options={options}
         disabled={locked} onChange={value => { setMode(value); selectFiles([]); }} />}
-      {mode === 'voice' && <div className="space-y-2">
-        <Button variant={recorder.recording ? 'destructive' : 'secondary'} busy={recorder.starting} disabled={busy}
-          icon={<MicrophoneIcon size={18} aria-hidden />} onClick={() => recorder.recording ? recorder.stop() : void recorder.start()}>
-          {recorder.recording ? 'پایان ضبط' : 'ضبط از میکروفون'}
-        </Button>
-        {recorder.recording && <p role="status" className="text-sm text-danger">در حال ضبط صوت</p>}
-        {recorder.error && <p role="alert" className="text-sm text-danger">{recorder.error}</p>}
-        {files.length > 0 && <p className="text-sm text-muted">{files[0].file.name}</p>}
-      </div>}
       {invoice && <ButtonLink href={assistantApi.templateUrl(id, mode)} download prefetch={false}>قالب اکسل صورت‌حساب</ButtonLink>}
       <FileField key={mode} id="assistant-file" label={mode === 'voice' ? 'فایل صوتی' : invoice ? 'فایل‌های صورت‌حساب' : 'فایل‌های پیوست'}
-        required multiple={mode !== 'voice'} disabled={locked || recorder.recording || recorder.starting}
+        required multiple={mode !== 'voice'} disabled={locked}
         accept={mode === 'voice' ? 'audio/ogg,audio/webm,audio/wav,audio/mp4' : invoice ? '.xlsx,.pdf,.png,.jpg,.jpeg' : undefined}
         hint="حداکثر ۵ مگابایت برای هر فایل" error={fileError}
         onChange={event => selectFiles(Array.from(event.target.files ?? []))} />

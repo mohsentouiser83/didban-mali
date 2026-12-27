@@ -113,6 +113,15 @@ def _allocate(rows: list[dict[str, Fraction]]) -> tuple[dict[str, int], list[dic
     return {key: _round(value) for key, value in running.items()}, breakdown
 
 
+def earnings(
+    snapshot: dict, overtime_bps: int,
+) -> tuple[dict[str, int], list[dict[str, str]], list[dict[str, str]]]:
+    rows = [_earnings(row, overtime_bps) for row in snapshot["segments"]]
+    amounts, breakdown = _allocate(rows)
+    exact = [{key: str(value) for key, value in row.items()} for row in rows]
+    return amounts, breakdown, exact
+
+
 def calculate(snapshot: dict, rules: Rules) -> dict:
     source = snapshot["source"]
     start, end = date.fromisoformat(source["start_date"]), date.fromisoformat(source["end_date"])
@@ -126,8 +135,7 @@ def calculate(snapshot: dict, rules: Rules) -> dict:
         raise InvalidInputError(
             "overtime rate below the statutory minimum", field_name="overtime_bps"
         )
-    rows = [_earnings(row, rules.overtime_bps) for row in snapshot["segments"]]
-    amounts, breakdown = _allocate(rows)
+    amounts, breakdown, exact = earnings(snapshot, rules.overtime_bps)
     bonus = personnel.rial(rules.bonus_irr, "bonus_irr")
     gross = sum(amounts.values()) + bonus
     bases = {}
@@ -165,6 +173,6 @@ def calculate(snapshot: dict, rules: Rules) -> dict:
         },
         "bases": {key: str(value) for key, value in bases.items()},
         "breakdown": breakdown,
-        "exact_earnings": [{key: str(value) for key, value in row.items()} for row in rows],
+        "exact_earnings": exact,
         "amounts": totals,
     }

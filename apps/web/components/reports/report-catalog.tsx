@@ -15,6 +15,7 @@ import { Panel } from '@/components/ui/panel';
 import { RowActions } from '@/components/ui/row-actions';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { archiveReport, reportArchiveBatch } from './report-archive';
 import { reportStatistics } from './report-statistics';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -35,7 +36,7 @@ export function ReportCatalog() {
 
   async function archive() {
     if (!deleting) return;
-    const result = await form.submit(() => studioApi.archive(id, deleting.id, deleting.version));
+    const result = await form.submit(() => archiveReport(id, deleting));
     if (result) {
       custom.setData((custom.data ?? []).filter((row) => row.id !== deleting.id));
       setDeleting(undefined);
@@ -48,13 +49,13 @@ export function ReportCatalog() {
     <Panel className="space-y-3">
       {custom.error ? <ErrorState message={errorMessage(custom.error)}/> : null}
       {custom.loading && !custom.data ? <SkeletonRows/> : custom.error && !custom.data ? null :
-        <Table caption="فهرست گزارش‌ها" stickyFirstColumn
+        <Table caption="فهرست گزارش‌ها" stickyFirstColumn onBatchComplete={custom.reload}
           statistics={{ ...reportStatistics, loading: custom.loading, error: custom.error }}>
           <THead><tr><TH>عنوان گزارش</TH><TH type="options">نمایش</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
           <tbody>
             {(custom.data ?? []).map((row) => {
               const href = `${base}/studio?report=${row.id}&version=${row.version}`;
-              return <TR key={row.id} statistics={{ groups: [row.presentation, row.mode] }} detail={href}>
+              return <TR key={row.id} batch={!custom.error ? reportArchiveBatch(id, row) : undefined} statistics={{ groups: [row.presentation, row.mode] }} detail={href}>
                 <TD className="min-w-40 font-medium"><Link href={href} className="text-primary hover:underline">{row.title}</Link></TD>
                 <TD>{row.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD>
                 <TD>{toPersianDigits(String(row.version))}</TD>

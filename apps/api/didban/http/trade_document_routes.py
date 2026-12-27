@@ -256,13 +256,17 @@ def list_invoice_register(
     company_id: uuid.UUID, kind: orders.OrderKind, actor: CurrentActor,
     returns: bool = False,
     services: bool = False,
+    assets_only: bool = False,
+    exclude_assets: bool = False,
+    return_sources: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 51,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[documents.RegisterRow]:
     with company_scope(actor, company_id) as (session, access):
         return documents.list_invoice_register(
             session, access, kind=kind, returns=returns, services=services,
-            limit=limit, offset=offset,
+            limit=limit, offset=offset, assets_only=assets_only,
+            exclude_assets=exclude_assets, return_sources=return_sources,
         )
 
 

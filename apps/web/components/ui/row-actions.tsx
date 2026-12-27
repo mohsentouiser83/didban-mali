@@ -10,7 +10,6 @@ import { ClipboardTextIcon } from '@solar-icons/react/linear/clipboard-text';
 import { HistoryIcon as ClockCounterClockwiseIcon } from '@solar-icons/react/linear/history';
 import { MenuDotsIcon as DotsThreeIcon } from '@solar-icons/react/bold/menu-dots';
 import { EyeIcon } from '@solar-icons/react/linear/eye';
-import { SettingsIcon as GearSixIcon } from '@solar-icons/react/linear/settings';
 import { LockUnlockedIcon as LockOpenIcon } from '@solar-icons/react/linear/lock-unlocked';
 import { MagnifierIcon as MagnifyingGlassIcon } from '@solar-icons/react/linear/magnifier';
 import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
@@ -44,7 +43,7 @@ const actionIcons = {
   retry: ArrowClockwiseIcon, reopen: LockOpenIcon, release: LockOpenIcon,
   revoke: XCircleIcon, stop: XCircleIcon, void: XCircleIcon,
   'create-request': PlusIcon, 'create-conditional-request': PlusIcon, payment: PlusIcon,
-  'finance-work': ClipboardTextIcon, automation: GearSixIcon, compare: ArrowsLeftRightIcon,
+  'finance-work': ClipboardTextIcon, compare: ArrowsLeftRightIcon,
   'current-evidence': EyeIcon, 'comparison-evidence': EyeIcon,
 };
 

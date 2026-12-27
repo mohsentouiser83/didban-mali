@@ -2,7 +2,6 @@
 import { DocumentsIcon as FilesIcon } from '@solar-icons/react/line-duotone/documents';
 import { ClipboardPenIcon as NotePencilIcon } from '@solar-icons/react/line-duotone/clipboard-pen';
 import { LayersIcon as StackIcon } from '@solar-icons/react/line-duotone/layers';
-import { BoltIcon as LightningIcon } from '@solar-icons/react/line-duotone/bolt';
 import { CopyIcon } from '@solar-icons/react/line-duotone/copy';
 import { PenIcon as PencilSimpleIcon } from '@solar-icons/react/linear/pen';
 import { ClipboardTextIcon } from '@solar-icons/react/line-duotone/clipboard-text';
@@ -12,7 +11,6 @@ import { useNavigationRouter as useRouter } from '@/components/ui/navigation-mot
 import { useRef, useState } from 'react';
 
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
-import { AutomationAction } from '@/components/finance-work/automation-form';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DetailActions } from '@/components/ui/detail';
 import { DialogPresence, ConfirmDialog } from '@/components/ui/dialog';
@@ -207,9 +205,6 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
             {closeEvidence.data && <ButtonLink variant="ghost" href={`${companyPath}/settings/periods/${current.fiscal_year}`}>پایان دوره</ButtonLink>}
             {current.status === 'draft' && current.kind !== 'template' && <FinanceWorkAction
               source={{ kind: 'journal_draft', source_id: current.id }} variant="soft" icon={<ClipboardTextIcon size={18} aria-hidden />} />}
-            <div className="ms-auto flex flex-wrap gap-2 empty:hidden">
-              <AutomationAction context={{ kind: 'journal', journal: current }} variant="ghost" icon={<LightningIcon size={18} aria-hidden />} />
-            </div>
           </DetailActions>
         </>}
       </div>

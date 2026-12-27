@@ -1,3 +1,4 @@
+import type { RegisterMode, RegisterSource } from '../trade-navigation';
 import { apiRequest } from './client';
 import type { Journal } from './journals';
 import type { OrderKind } from './trade-orders';
@@ -308,8 +309,13 @@ export type InvoiceRegisterRow = {
   currency_code?:string|null; original_amount?:string|null;
 };
 
-export function listInvoiceRegister(id: string, kind: OrderKind, returns: boolean, limit: number, offset: number, signal?: AbortSignal, services = false) {
+export function listInvoiceRegister(id: string, source: RegisterSource, mode: RegisterMode, limit: number, offset: number, signal: AbortSignal) {
+  const { kind, services, assetsOnly, excludeAssets } = source;
+  const returns = mode === 'returns';
   const query = new URLSearchParams({ returns: String(returns), services: String(services), limit: String(limit), offset: String(offset) });
+  if (assetsOnly) query.set('assets_only', 'true');
+  if (excludeAssets) query.set('exclude_assets', 'true');
+  if (mode === 'returnSources') query.set('return_sources', 'true');
   return apiRequest<InvoiceRegisterRow[]>(`/api/companies/${id}/trade/${kind}/invoice-register?${query}`, { signal });
 }
 

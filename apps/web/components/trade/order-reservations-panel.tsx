@@ -28,7 +28,33 @@ export function OrderReservationsPanel({order}:{order:Order}) {
   const {busy,formError,submit}=useFormSubmit('reservation-release');
   return <Panel className="space-y-3" aria-label="رزرو موجودی">
     <div className="flex justify-between gap-2"><PanelTitle>رزرو موجودی</PanelTitle>{order.status==='approved'&&can('inventory','create')&&can('warehouses','view')?<Button variant="secondary" onClick={()=>setAdding(true)}>رزرو کالا</Button>:null}</div>
-    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)} action={<Button variant="secondary" onClick={records.reload}>تلاش دوباره</Button>}/>:<Table caption="رزرو‌های سفارش" emptyContent={<EmptyState title="رزروی برای سفارش ثبت نشده است." />}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>رزرو</TH><TH>مصرف‌شده</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{records.data?.length ? records.data.map((record)=><TR key={record.id}><TD>{order.lines.find((line)=>line.id===record.order_line_id)?.item_name??record.item_id}</TD><TD>{warehouseLabel(warehouses.data??[],record.warehouse_id)}</TD><TD>{formatOrderQuantity(record.quantity)}</TD><TD>{formatOrderQuantity(record.consumed_quantity)}</TD><TD>{record.status==='active'?'فعال':record.status==='consumed'?'مصرف‌شده':'آزاد‌شده'}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${order.lines.find(line=>line.id===record.order_line_id)?.item_name??record.item_id}`} actions={[...(record.status==='active'&&can('inventory','edit') ? [{ id: 'release', label: "آزادسازی", onSelect: ()=>setReleasing(record) }] : [])]}/></TD></TR>) : null}</tbody></Table>}
+    {records.loading && !records.data ? <SkeletonRows/> : records.error ?
+      <ErrorState message={errorMessage(records.error)} action={<Button variant="secondary" onClick={records.reload}>تلاش دوباره</Button>}/> :
+      <Table caption="رزرو‌های سفارش" onBatchComplete={records.reload} emptyContent={<EmptyState title="رزروی برای سفارش ثبت نشده است." />}>
+        <THead><tr><TH>کالا</TH><TH>انبار</TH><TH>رزرو</TH><TH>مصرف‌شده</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
+        <tbody>{records.data?.map(record => {
+          const item = order.lines.find(line => line.id === record.order_line_id)?.item_name ?? record.item_id;
+          const warehouse = warehouseLabel(warehouses.data ?? [], record.warehouse_id);
+          const quantity = formatOrderQuantity(record.quantity);
+          const canRelease = record.status === 'active' && can('stock_reservations', 'edit');
+          return <TR key={record.id} batch={canRelease ? {
+            label: `${item}، ${warehouse}، ${quantity}`,
+            version: record.version,
+            actions: [{
+              id: 'release', label: 'آزادسازی رزرو', description: 'ماندهٔ مصرف‌نشدهٔ رزروهای انتخاب‌شده آزاد می‌شود.',
+              run: () => inventoryOperationsApi.releaseReservation(id, record),
+            }],
+          } : undefined}>
+            <TD>{item}</TD><TD>{warehouse}</TD><TD>{quantity}</TD><TD>{formatOrderQuantity(record.consumed_quantity)}</TD>
+            <TD>{record.status === 'active' ? 'فعال' : record.status === 'consumed' ? 'مصرف‌شده' : 'آزاد‌شده'}</TD>
+            <TD className="w-px whitespace-nowrap text-end">
+              <RowActions label={`عملیات ${item}`} actions={canRelease ? [
+                { id: 'release', label: 'آزادسازی', onSelect: () => setReleasing(record) },
+              ] : []}/>
+            </TD>
+          </TR>;
+        })}</tbody>
+      </Table>}
     <DialogPresence>{adding?<ReservationEditor order={order} onClose={()=>setAdding(false)} onSaved={()=>{setAdding(false);records.reload();}}/>:null}</DialogPresence>
     <DialogPresence>{releasing?<Dialog open title="آزادسازی رزرو" onClose={()=>{if(!busy)setReleasing(null);}} footer={<Button busy={busy} onClick={async()=>{const result=await submit(()=>inventoryOperationsApi.releaseReservation(id,releasing));if(result){setReleasing(null);records.reload();}}}>تأیید آزادسازی</Button>}><p>رزرو {formatOrderQuantity(releasing.quantity)} واحد آزاد می‌شود.</p><FormMessage>{formError}</FormMessage></Dialog>:null}</DialogPresence>
   </Panel>;

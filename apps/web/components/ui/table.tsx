@@ -30,6 +30,7 @@ import { OverlayPresence } from './overlay-presence';
 import { Popover } from './popover';
 import { useReveal } from './reveal';
 import { SearchInput, TextField } from './field';
+import { useTableSelection, type RowBatch } from './table-selection';
 import { CheckboxField, SelectField } from './selection';
 import { CompactToolButton, TableExchangeSlot, TableToolButton, TableToolGroup, TableToolbarScope, useTableExchangeScope } from './table-tools';
 import { columnType, compareTableValues, elements, matchesColumn, normalizeTableText, tableText, type ColumnFilter, type ColumnType, type TableTreeNode, numericTableValue } from './table-data';
@@ -41,6 +42,7 @@ const initialView: View = { hidden: [], pinned: [], order: [], widths: {}, sort:
 
 type TableProps = {
   statistics?: ListStatistics;
+  onBatchComplete?: () => void;
   treeExpansion?: { open: Set<string>; onChange: (open: Set<string>) => void };
   caption: string; children: ReactNode; className?: string; stickyFirstColumn?: boolean; actions?: ReactNode; interactive?: boolean; searchScope?: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree?: boolean; fixedColumns?: boolean;
 };
@@ -50,8 +52,9 @@ export function Table(props: TableProps) {
   return scope ? <TableContent {...props}/> : <TableToolbarScope><TableContent {...props}/></TableToolbarScope>;
 }
 
-function TableContent({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false, fixedColumns = false, treeExpansion, statistics }: TableProps) {
-  const exchangeScope = useTableExchangeScope();
+function TableContent({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false, fixedColumns = false, treeExpansion, statistics, onBatchComplete }: TableProps) {
+  const company = useOptionalCompany();
+  const pathname = usePathname();
   const sections = elements(children);
   const head = sections.find(section => section.type === THead || section.type === 'thead');
   const headerRows = elements(head?.props.children);
@@ -62,18 +65,49 @@ function TableContent({ caption, children, className, stickyFirstColumn = false,
     const cells = elements(row.props.children);
     return (row.type === TR || row.type === 'tr') && cells.length === headers.length && cells.every(cell => (cell.type === TD || cell.type === 'td') && !cell.props.colSpan && !cell.props.rowSpan);
   });
+  const simple = head && body && sections.length === 2 && headerRows.length === 1 && headers.length > 0 &&
+    rows.every(row => row.type === TR || row.type === 'tr');
+  const selectable = !supported && simple ? rows.filter(row => {
+    const cells = elements(row.props.children);
+    return cells.length === headers.length && cells.every(cell => !cell.props.colSpan && !cell.props.rowSpan);
+  }) : [];
+  const selection = useTableSelection(selectable, JSON.stringify([company?.userId, company?.company.company_id, pathname, caption]), onBatchComplete);
+  const pinnedColumn = selectable.length
+    ? '[&_thead_th:nth-child(2)]:sticky [&_thead_th:nth-child(2)]:start-11 [&_thead_th:nth-child(2)]:bg-primary [&_tbody_tr>:nth-child(2)]:sticky [&_tbody_tr>:nth-child(2)]:start-11 [&_tbody_tr>:nth-child(2)]:bg-surface'
+    : '[&_thead_th:first-child]:sticky [&_thead_th:first-child]:start-0 [&_thead_th:first-child]:bg-primary [&_tbody_tr>:first-child]:sticky [&_tbody_tr>:first-child]:start-0 [&_tbody_tr>:first-child]:bg-surface';
+  const staticContent = !supported && simple && selectable.length > 0 ? <>
+    {cloneElement(head, {}, cloneElement(headerRows[0], {}, selection.header, headers))}
+    {cloneElement(body, {}, rows.map(row => {
+      const state = selection.row(row);
+      const cells = elements(row.props.children);
+      if (!state.selectable) {
+        return cloneElement(row, {}, cells.map(cell => cloneElement(cell, { colSpan: (cell.props.colSpan ?? 1) + 1 })));
+      }
+      return cloneElement(row, {
+        'aria-selected': state.checked, hidden: state.hidden,
+        className: cn(row.props.className, state.checked && 'bg-primary-soft'),
+      }, state.cell, cells);
+    }))}
+  </> : children;
   if (!supported || !head || !body) return <div className={cn('relative min-w-0 overflow-hidden rounded-panel border border-border bg-surface motion-surface', className)}>
-    {(actions || exchangeScope) && <div className={cn("flex justify-end border-b border-border p-3", !actions && "not-has-[button,a]:hidden")}><TableToolGroup>{actions}<TableExchangeSlot/></TableToolGroup></div>}
+    <div className="flex flex-wrap justify-end gap-2 border-b border-border p-3 not-has-[button,a]:hidden">
+      <TableToolGroup>{actions}<TableExchangeSlot/></TableToolGroup>
+      {selection.toolbar}
+    </div>
     <div className="relative min-w-0 overflow-x-auto">
-      <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && '[&_thead_th:first-child]:sticky [&_thead_th:first-child]:start-0 [&_thead_th:first-child]:bg-primary [&_tbody_tr>:first-child]:sticky [&_tbody_tr>:first-child]:start-0 [&_tbody_tr>:first-child]:bg-surface')}><caption className="sr-only">{caption}</caption>{children}</table>
+      <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && pinnedColumn)}>
+        <caption className="sr-only">{caption}</caption>
+        {staticContent}
+      </table>
     </div>
     {body && rows.length === 0 && (emptyContent ?? <EmptyState title="ردیفی ثبت نشده است" />)}
   </div>;
-  return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} tree={tree} fixedColumns={fixedColumns} treeExpansion={treeExpansion} statistics={statistics} />;
+  return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} tree={tree} fixedColumns={fixedColumns} treeExpansion={treeExpansion} statistics={statistics} onBatchComplete={onBatchComplete} />;
 }
 
-function InteractiveTable({ caption, head, body, headers, rows, className, stickyFirstColumn, actions, searchScope, serverSearch, serverFilters, emptyContent, tree, fixedColumns, treeExpansion, statistics }: {
+function InteractiveTable({ caption, head, body, headers, rows, className, stickyFirstColumn, actions, searchScope, serverSearch, serverFilters, emptyContent, tree, fixedColumns, treeExpansion, statistics, onBatchComplete }: {
   statistics?: ListStatistics;
+  onBatchComplete?: () => void;
   treeExpansion?: TableProps['treeExpansion'];
   caption: string; head: ReturnType<typeof elements>[number]; body: ReturnType<typeof elements>[number]; headers: ReturnType<typeof elements>; rows: ReturnType<typeof elements>; className?: string; stickyFirstColumn: boolean; actions?: ReactNode; searchScope: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree: boolean; fixedColumns: boolean;
 }) {
@@ -208,6 +242,12 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
   const currentPage = Math.min(page, pageCount - 1);
   const sorted = sortRows(filtered);
   const displayedRows: TreeRow[] = tree ? branchRows(null) : paginated ? sorted.slice(currentPage * pageSize, (currentPage + 1) * pageSize) : sorted;
+  const activeFilters: Record<number, ColumnFilter> = { ...filters, ...Object.fromEntries(Object.entries(serverFilters ?? {}).map(([key, control]) => [key, 'condition' in control ? control.condition : { query: control.value }] as const).filter(([, filter]) => filter.query || filter.through || ('choices' in filter && filter.choices?.length))) };
+  const selection = useTableSelection(
+    displayedRows.filter(item => !item.collapsed).map(item => item.row),
+    JSON.stringify([storageKey, search, activeFilters, currentPage, pageSize]),
+    onBatchComplete,
+  );
   useEffect(() => {
     const container = root.current;
     if (!container) return;
@@ -231,7 +271,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
   }, [expanded]);
   function pinOffset(index: number) {
     const position = pins.indexOf(index);
-    return position < 0 ? undefined : pins.slice(0, position).reduce((sum, pin) => sum + (widths[pin] ?? 0), 0);
+    return position < 0 ? undefined : pins.slice(0, position).reduce((sum, pin) => sum + (widths[pin] ?? 0), selection.header ? 44 : 0);
   }
   function applyServerFilter(index: number, filter: ColumnFilter) {
     const control = serverFilters?.[index];
@@ -239,7 +279,6 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
     if ('condition' in control) control.onConditionChange(filter); else control.onChange(filter.query);
   }
   function clearFilter(index: number) { setPage(0); applyServerFilter(index, { query: '' }); setFilters(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => Number(key) !== index))); }
-  const activeFilters: Record<number, ColumnFilter> = { ...filters, ...Object.fromEntries(Object.entries(serverFilters ?? {}).map(([key, control]) => [key, 'condition' in control ? control.condition : { query: control.value }] as const).filter(([, filter]) => filter.query || filter.through || ('choices' in filter && filter.choices?.length))) };
   const results = useReveal<HTMLDivElement>(JSON.stringify([search, activeFilters, view.sort, currentPage, pageSize, filtered.length]), 'results');
   const selectedColumn = filterIndex === null ? null : columns[filterIndex];
   const serverControl = selectedColumn ? serverFilters?.[selectedColumn.index] : undefined;
@@ -266,6 +305,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
         <TableToolButton label={expanded ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} aria-pressed={expanded} icon={expanded ? <CornersInIcon size={18}/> : <CornersOutIcon size={18}/>} onClick={() => setExpanded(!expanded)} />
         {!fixedColumns && <TableToolButton label="ستون‌های قابل مشاهده" aria-haspopup="dialog" icon={<ColumnsIcon size={18}/>} aria-expanded={dialog === 'columns'} onClick={event => { setColumnAnchor(event.currentTarget); setDialog('columns'); }} />}
       </TableToolGroup>
+      {selection.toolbar}
     </div>
     {(search || Object.keys(activeFilters).length > 0) && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1 text-xs motion-safe:animate-content-reveal">
       {search && <Button variant="soft" onClick={() => setSearch('')} icon={<XIcon size={14}/>}>{search}</Button>}
@@ -274,11 +314,11 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
       {searchScope === 'page' && (Object.keys(filters).length > 0 || !serverSearch && search) && <span className="text-muted">فیلتر روی ردیف‌های نمایش‌داده‌شده</span>}
     </div>}
     <div ref={results} className="relative min-w-0 overflow-auto" style={stickyFirstColumn && fixedColumns
-      ? { scrollPaddingInlineStart: widths[0], scrollPaddingInlineEnd: 12 }
+      ? { scrollPaddingInlineStart: (widths[0] ?? 0) + 44, scrollPaddingInlineEnd: 12 }
       : undefined}>
       <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
         <caption className="sr-only">{caption}</caption>
-        {cloneElement(head, {}, <tr>{order.map(index => {
+        {cloneElement(head, {}, <tr>{selection.header}{order.map(index => {
           const column = columns[index];
           const offset = pinOffset(index);
           const sort = view.sort?.index === index ? view.sort.direction : null;
@@ -300,45 +340,51 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
             }}/>}
           </TH>;
         })}</tr>)}
-        {cloneElement(body, {}, displayedRows.map(({ row, cells, depth, collapsed, branch, open }) => cloneElement(row, tree ? {
-          className: cn(row.props.className, 'data-[collapsed=true]:hidden data-[collapsed=true]:opacity-0 motion-safe:transition-[opacity,display] motion-safe:transition-discrete motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal) motion-safe:starting:opacity-0'),
-          'data-collapsed': collapsed || undefined,
-          'aria-hidden': collapsed || undefined,
-          inert: collapsed || undefined,
-        } : {}, order.map(index => {
-          const offset = pinOffset(index);
-          const node = row.props.treeNode;
-          const children = tree && index === 0 && node ? (
-            <div className="flex items-center gap-1" style={{ paddingInlineStart: (depth ?? 0) * 20 }}>
-              {branch ? <Button variant="ghost" className="shrink-0 px-0" aria-label={`${open ? 'بستن' : 'باز کردن'} ${node.label}`} aria-expanded={open} disabled={filteringTree} onClick={() => {
-                const next = new Set(openNodes);
-                if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
-                setOpenNodes(next);
-              }} icon={<CaretLeftIcon size={16} aria-hidden className={cn('motion-safe:transition-transform motion-control', open && '-rotate-90')} />} /> : <span aria-hidden className="size-11 shrink-0" />}
-              {cells[index].props.children}
-            </div>
-          ) : cells[index].props.children;
-          const animateBranch = tree && fixedColumns && Boolean(depth);
-          const content = animateBranch ? (
-            <div className={cn(
-              'grid motion-safe:transition-[grid-template-rows] motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal)',
-              collapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr] motion-safe:starting:grid-rows-[0fr]',
-            )}>
-              <div className="min-h-0 overflow-clip">
-                <div className={index === 0 ? 'py-2.5' : 'py-1'}>{children}</div>
+        {cloneElement(body, {}, displayedRows.map(({ row, cells, depth, collapsed, branch, open }) => {
+          const state = selection.row(row);
+          return cloneElement(row, {
+            'aria-selected': state.checked,
+            hidden: state.hidden,
+            className: cn(row.props.className, state.checked && 'bg-primary-soft', tree && 'data-[collapsed=true]:hidden data-[collapsed=true]:opacity-0 motion-safe:transition-[opacity,display] motion-safe:transition-discrete motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal) motion-safe:starting:opacity-0'),
+            'data-collapsed': collapsed || undefined,
+            'aria-hidden': collapsed || undefined,
+            inert: collapsed || undefined,
+          }, state.cell, order.map(index => {
+            const offset = pinOffset(index);
+            const node = row.props.treeNode;
+            const children = tree && index === 0 && node ? (
+              <div className="flex items-center gap-1" style={{ paddingInlineStart: (depth ?? 0) * 20 }}>
+                {branch ? <Button variant="ghost" className="shrink-0 px-0" aria-label={`${open ? 'بستن' : 'باز کردن'} ${node.label}`} aria-expanded={open} disabled={filteringTree} onClick={() => {
+                  const next = new Set(openNodes);
+                  if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
+                  setOpenNodes(next);
+                }} icon={<CaretLeftIcon size={16} aria-hidden className={cn('motion-safe:transition-transform motion-control', open && '-rotate-90')} />} /> : <span aria-hidden className="size-11 shrink-0" />}
+                {cells[index].props.children}
               </div>
-            </div>
-          ) : children;
-          return cloneElement(cells[index], {
-            key: index,
-            className: cn(
-              cells[index].props.className,
-              animateBranch && 'py-0',
-              offset !== undefined && 'sticky z-[1] bg-surface motion-safe:transition-colors motion-control group-hover/row-highlight:bg-field group-focus-within/row-highlight:bg-field',
-            ),
-            ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}),
-          } as typeof cells[number]['props'], content);
-        }))))}
+            ) : cells[index].props.children;
+            const animateBranch = tree && fixedColumns && Boolean(depth);
+            const content = animateBranch ? (
+              <div className={cn(
+                'grid motion-safe:transition-[grid-template-rows] motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal)',
+                collapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr] motion-safe:starting:grid-rows-[0fr]',
+              )}>
+                <div className="min-h-0 overflow-clip">
+                  <div className={index === 0 ? 'py-2.5' : 'py-1'}>{children}</div>
+                </div>
+              </div>
+            ) : children;
+            return cloneElement(cells[index], {
+              key: index,
+              className: cn(
+                cells[index].props.className,
+                animateBranch && 'py-0',
+                offset !== undefined && 'sticky z-[1] motion-safe:transition-colors motion-control group-hover/row-highlight:bg-field group-focus-within/row-highlight:bg-field',
+                offset !== undefined && (state.checked ? 'bg-primary-soft' : 'bg-surface'),
+              ),
+              ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}),
+            } as typeof cells[number]['props'], content);
+          }));
+        }))}
       </table>
     </div>
     {filtered.length === 0 && (rows.length === 0 && emptyContent ? emptyContent : <EmptyState title={localFiltered || serverSearch?.value || Object.keys(activeFilters).length ? 'ردیفی مطابق فیلتر‌ها یافت نشد' : 'ردیفی ثبت نشده است'} />)}
@@ -400,6 +446,7 @@ const rowControls = 'a, button, input, select, textarea, label, summary, [role="
 
 type RowProps = HTMLAttributes<HTMLTableRowElement> & {
   statistics?: RowStatistics;
+  batch?: RowBatch;
   treeNode?: TableTreeNode;
   hoverable?: boolean;
   detail?: string | (() => void);
@@ -408,6 +455,7 @@ type RowProps = HTMLAttributes<HTMLTableRowElement> & {
 export function TR({ className, treeNode, detail, hoverable = true, onClick, ...props }: RowProps) {
   // Statistical inputs stay on the React row and must never reach the DOM.
   delete props.statistics;
+  delete props.batch;
   const router = useRouter();
 
   function openDetail(event: React.MouseEvent<HTMLTableRowElement>) {
@@ -424,4 +472,6 @@ export function TR({ className, treeNode, detail, hoverable = true, onClick, ...
     className={cn('group', hoverable && 'group/row-highlight hover:bg-field focus-within:bg-field motion-safe:transition-colors motion-control', detail && 'cursor-pointer active:bg-primary-soft [&:active>td]:bg-primary-soft motion-safe:active:duration-(--duration-press)', className)}
     onClick={detail ? openDetail : onClick} {...props} />;
 }
-export function TD({ className, value, ...props }: TdHTMLAttributes<HTMLTableCellElement> & { value?: string }) { return <td data-table-value={value} className={cn('border-b border-border/70 px-3 py-2.5 align-middle', className)} {...props} />; }
+export function TD({ className, value, ...props }: TdHTMLAttributes<HTMLTableCellElement> & { value?: string | null }) {
+  return <td data-table-value={value ?? undefined} className={cn('border-b border-border/70 px-3 py-2.5 align-middle', className)} {...props} />;
+}

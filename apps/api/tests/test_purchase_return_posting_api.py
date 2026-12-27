@@ -67,6 +67,9 @@ def _pay(books: TradeDrafts, invoice: str, supplier: str, cash: str, amount: str
 def test_supplier_return_reduces_payable_and_records_supplier_claim(books: TradeDrafts) -> None:
     manager = books.manager
     invoice_path, source, supplier = _posted_bill(books)
+    register = f"{books.base}/trade/purchase/invoice-register"
+    [candidate] = _ok(manager.get(register, params={"return_sources": True}))
+    assert candidate["invoice_id"] == source["invoice_id"]
     cash = settlement_api._cash_box(books)
     _pay(books, source["invoice_id"], supplier, cash, "150")
     root = f"{books.base}/stage2/purchase-returns"

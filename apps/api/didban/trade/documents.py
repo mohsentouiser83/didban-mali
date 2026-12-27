@@ -25,7 +25,11 @@ from didban.persistence.inventory_ledger_models import InventoryLot
 from didban.persistence.journal_models import Journal, JournalVersion
 from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.models import Company, IssuedDocumentNumber
-from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable, PurchaseReturnPosting
+from didban.persistence.purchase_invoice_models import (
+    PurchaseInvoiceAllocation,
+    PurchaseInvoicePayable,
+    PurchaseReturnPosting,
+)
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.stage2_models import TradeReturn
 from didban.persistence.trade_document_models import (
@@ -36,6 +40,7 @@ from didban.persistence.trade_document_models import (
 )
 from didban.persistence.trade_models import TradeOrder, TradeOrderLine
 from didban.trade import matching, orders
+from didban.trade.delivery_obligations import billed_deliveries
 
 DocumentType = Literal["movement", "invoice"]
 DocumentStatus = Literal["draft", "posted", "withdrawn"]
@@ -417,6 +422,58 @@ class RegisterRow:
     has_assets: bool = False
 
 
+def _require_register_access(
+    access: CompanyAccess, kind: orders.OrderKind, *, returns: bool, services: bool,
+    assets_only: bool, exclude_assets: bool, return_sources: bool,
+) -> None:
+    access.require(TRADE_ORDER_MODULES[kind], "view")
+    if return_sources and (returns or assets_only or exclude_assets):
+        raise InvalidInputError("expected invoice sources", field_name="return_sources")
+    if assets_only and exclude_assets:
+        raise InvalidInputError("conflicting asset filters", field_name="assets_only")
+    if assets_only:
+        access.require("asset_register", "view")
+        if kind != "purchase" or returns or services:
+            raise InvalidInputError("expected purchase invoices", field_name="assets_only")
+    if returns or return_sources:
+        module = "purchase_returns" if kind == "purchase" else "sales_returns"
+        access.require(module, "view")
+        if kind == "sale" or (return_sources and not services):
+            access.require("inventory", "view")
+        access.require("journals", "view")
+        if return_sources:
+            access.require(module, "create")
+            if not services:
+                access.require("inventory", "create")
+
+
+def _return_sources(query: Select, kind: orders.OrderKind, services: bool) -> Select:
+    if kind == "sale":
+        return query.where(
+            Journal.posted_at.is_not(None),
+            SalesInvoiceReceivable.invoice_id.is_not(None),
+            select(billed_deliveries.invoice_line_id).where(
+                billed_deliveries.company_id == TradeDocument.company_id,
+                billed_deliveries.invoice_id == TradeDocument.id,
+            ).exists(),
+        )
+    query = query.where(
+        Journal.posted_at.is_not(None), PurchaseInvoicePayable.invoice_id.is_not(None)
+    )
+    if services:
+        return query
+    return query.where(
+        or_(
+            PurchaseInvoicePayable.currency_code.is_(None),
+            PurchaseInvoicePayable.currency_code == "IRR",
+        ),
+        select(PurchaseInvoiceAllocation.invoice_line_id).where(
+            PurchaseInvoiceAllocation.company_id == TradeDocument.company_id,
+            PurchaseInvoiceAllocation.invoice_id == TradeDocument.id,
+        ).exists(),
+    )
+
+
 def list_invoice_register(
     session: Session,
     access: CompanyAccess,
@@ -426,25 +483,38 @@ def list_invoice_register(
     services: bool,
     limit: int,
     offset: int,
+    assets_only: bool = False,
+    exclude_assets: bool = False,
+    return_sources: bool = False,
 ) -> list[RegisterRow]:
-    access.require(TRADE_ORDER_MODULES[kind], "view")
-    if returns:
-        if kind == "sale":
-            access.require("inventory", "view")
-        access.require("journals", "view")
+    _require_register_access(
+        access, kind, returns=returns, services=services, assets_only=assets_only,
+        exclude_assets=exclude_assets, return_sources=return_sources,
+    )
     invoice = PurchaseInvoicePayable if kind == "purchase" else SalesInvoiceReceivable
     order_scope = orders._scope_orders(access, kind).subquery()
+    has_asset_lines = (
+        select(TradeDocumentLine.id)
+        .join(
+            TradeOrderLine,
+            and_(
+                TradeOrderLine.company_id == TradeDocumentLine.company_id,
+                TradeOrderLine.id == TradeDocumentLine.order_line_id,
+            ),
+        )
+        .where(
+            TradeDocumentLine.company_id == TradeDocument.company_id,
+            TradeDocumentLine.document_id == TradeDocument.id,
+            TradeOrderLine.asset_category_id.is_not(None),
+        )
+        .exists()
+    )
     query = (
         select(
             TradeDocument,
             order_scope.c.counterparty_name,
             order_scope.c.is_service,
-            select(TradeDocumentLine.id).where(
-                TradeDocumentLine.company_id == TradeDocument.company_id,
-                TradeDocumentLine.document_id == TradeDocument.id,
-                TradeDocumentLine.warehouse_id.is_(None),
-                TradeDocumentLine.service_account_id.is_(None),
-            ).exists(),
+            has_asset_lines,
             func.coalesce(
                 invoice.invoice_reference, JournalVersion.operation["invoice_reference"].astext
             ),
@@ -490,6 +560,12 @@ def list_invoice_register(
             TradeDocument.document_type == "invoice",
         )
     )
+    if assets_only:
+        query = query.where(has_asset_lines)
+    elif exclude_assets:
+        query = query.where(~has_asset_lines)
+    if return_sources:
+        query = _return_sources(query, kind, services)
     if not returns or kind == "sale":
         query = query.where(order_scope.c.is_service.is_(services))
     elif not access.can("inventory", "view"):

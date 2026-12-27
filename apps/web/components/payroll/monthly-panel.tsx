@@ -8,37 +8,32 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useCompany } from '@/components/workspace/company-access-provider';
-import type { MonthlyWork, Payslip } from '@/lib/api/payroll';
+import type { MonthlyWork } from '@/lib/api/payroll';
 import { errorMessage } from '@/lib/api/messages';
 import type { MasterRecord } from '@/lib/api/master-data';
 import type { Resource } from '@/hooks/use-resource';
 import { PayrollPeriodFields, type usePayrollPeriod } from './payroll-shared';
 import { WorkEntry, methodLabels, numberLabel } from './work-entry';
 import { WorkSummary } from './work-summary';
-import { CalculationDialog } from './calculation-dialog';
 
-export function MonthlyPanel({person,period,work,slip,onConfirmed}:{
+export function MonthlyPanel({person,period,work}:{
   person:MasterRecord;period:ReturnType<typeof usePayrollPeriod>;work:Resource<MonthlyWork>;
-  slip:Resource<Payslip|null>;onConfirmed:()=>void;
 }){
   const {can}=useCompany();
   const toast=useToast();
-  const [dialog,setDialog]=useState<'entry'|'calculate'|null>(null);
+  const [dialog,setDialog]=useState(false);
   const state=work.data;
   const editable=person.is_active&&state&&!state.closed&&!work.loading&&!work.error;
   const canEdit=editable&&can('attendance',state.version?'edit':'create');
   const completeTerms=state?.segments.every(row=>row.wage_day_minutes!==null&&row.fixed_benefits_irr!==null);
-  const canCalculate=editable&&state.saved&&!state.stale&&completeTerms&&can('payslips','view')&&can('payslips','create')
-    &&can('journals','view')&&can('journals','create')&&!slip.loading&&!slip.error;
-  const context={person:person.id,year:period.numericYear,month:period.month,onClose:()=>setDialog(null)};
+  const context={person:person.id,year:period.numericYear,month:period.month,onClose:()=>setDialog(false)};
   return <Panel className="grid gap-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <PanelTitle>کارکرد ماهانه</PanelTitle>
       <div className="flex flex-wrap gap-2">
-        {canEdit&&<Button variant={canCalculate?'secondary':'primary'} onClick={()=>setDialog('entry')}>
+        {canEdit&&<Button onClick={()=>setDialog(true)}>
           {state.version?'اصلاح کارکرد':'ثبت کارکرد ماهانه'}
         </Button>}
-        {canCalculate&&<Button onClick={()=>setDialog('calculate')}>{state.confirmed?'بازمحاسبه حقوق':'محاسبه حقوق'}</Button>}
       </div>
     </div>
     <PayrollPeriodFields {...period} id="work-month"/>
@@ -55,13 +50,9 @@ export function MonthlyPanel({person,period,work,slip,onConfirmed}:{
       {!completeTerms&&
         <p className="text-sm text-danger">برای محاسبه، مزایای ثابت و دقایق مبنای مزد روزانه را در اصلاحیهٔ قرارداد ثبت کنید.</p>}
       <WorkSummary work={state}/>
-      <DialogPresence>{dialog==='entry'&&<WorkEntry {...context} work={state} onSaved={saved=>{
-        setDialog(null);work.setData(saved);toast.success('کارکرد ماهانه ثبت شد.');
+      <DialogPresence>{dialog&&<WorkEntry {...context} work={state} onSaved={saved=>{
+        setDialog(false);work.setData(saved);toast.success('کارکرد ماهانه ثبت شد.');
       }}/>}</DialogPresence>
-      <DialogPresence>{dialog==='calculate'&&<CalculationDialog {...context} work={state}
-        prior={slip.data?.evidence.calculation?.rules} onSaved={()=>{
-          setDialog(null);work.reload();slip.reload();onConfirmed();toast.success('کارکرد تأیید و پیش‌نویس فیش آماده شد.');
-        }}/>}</DialogPresence>
     </>}
   </Panel>;
 }

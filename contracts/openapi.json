@@ -206,55 +206,6 @@
         "title": "AccountActivationRequest",
         "type": "object"
       },
-      "AccountComparison": {
-        "properties": {
-          "account_code": {
-            "title": "Account Code",
-            "type": "string"
-          },
-          "account_id": {
-            "format": "uuid",
-            "title": "Account Id",
-            "type": "string"
-          },
-          "account_title": {
-            "title": "Account Title",
-            "type": "string"
-          },
-          "control": {
-            "enum": [
-              "cost",
-              "accumulated_depreciation",
-              "impairment"
-            ],
-            "title": "Control",
-            "type": "string"
-          },
-          "difference_irr": {
-            "title": "Difference Irr",
-            "type": "string"
-          },
-          "ledger_irr": {
-            "title": "Ledger Irr",
-            "type": "string"
-          },
-          "register_irr": {
-            "title": "Register Irr",
-            "type": "string"
-          }
-        },
-        "required": [
-          "account_id",
-          "account_code",
-          "account_title",
-          "control",
-          "register_irr",
-          "ledger_irr",
-          "difference_irr"
-        ],
-        "title": "AccountComparison",
-        "type": "object"
-      },
       "AccountEditRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2122,6 +2073,60 @@
         "title": "Analysis",
         "type": "object"
       },
+      "AnnualRules": {
+        "additionalProperties": false,
+        "properties": {
+          "annual_leave_days": {
+            "maximum": 366.0,
+            "minimum": 0.0,
+            "title": "Annual Leave Days",
+            "type": "integer"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "include_fixed_benefits": {
+            "title": "Include Fixed Benefits",
+            "type": "boolean"
+          },
+          "minimum_daily_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Minimum Daily Irr",
+            "type": "string"
+          },
+          "overtime_bps": {
+            "maximum": 100000.0,
+            "minimum": 14000.0,
+            "title": "Overtime Bps",
+            "type": "integer"
+          },
+          "severance_days": {
+            "maximum": 366.0,
+            "minimum": 1.0,
+            "title": "Severance Days",
+            "type": "integer"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "minimum_daily_irr",
+          "annual_leave_days",
+          "severance_days",
+          "overtime_bps",
+          "include_fixed_benefits",
+          "evidence"
+        ],
+        "title": "AnnualRules",
+        "type": "object"
+      },
       "Answer": {
         "additionalProperties": false,
         "properties": {
@@ -2464,47 +2469,6 @@
           "evidence"
         ],
         "title": "AssetOut",
-        "type": "object"
-      },
-      "AssetReconciliation": {
-        "properties": {
-          "accounts": {
-            "items": {
-              "$ref": "#/components/schemas/AccountComparison"
-            },
-            "title": "Accounts",
-            "type": "array"
-          },
-          "coverage_limits": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Coverage Limits",
-            "type": "array"
-          },
-          "differences": {
-            "title": "Differences",
-            "type": "integer"
-          },
-          "fiscal_start_date": {
-            "format": "date",
-            "title": "Fiscal Start Date",
-            "type": "string"
-          },
-          "through_date": {
-            "format": "date",
-            "title": "Through Date",
-            "type": "string"
-          }
-        },
-        "required": [
-          "through_date",
-          "fiscal_start_date",
-          "coverage_limits",
-          "differences",
-          "accounts"
-        ],
-        "title": "AssetReconciliation",
         "type": "object"
       },
       "AssetRequest": {
@@ -3218,6 +3182,21 @@
         "title": "Basis",
         "type": "object"
       },
+      "BenefitApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest"
+        ],
+        "title": "BenefitApproval",
+        "type": "object"
+      },
       "BranchCurrencyBasisOut": {
         "properties": {
           "as_of": {
@@ -3669,6 +3648,143 @@
           "source_path"
         ],
         "title": "BudgetReview",
+        "type": "object"
+      },
+      "CalculationMonth": {
+        "properties": {
+          "amount_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Irr"
+          },
+          "approved_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Digest"
+          },
+          "approved_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Irr"
+          },
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "journal_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Digest"
+          },
+          "journal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Id"
+          },
+          "journal_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Version"
+          },
+          "month": {
+            "title": "Month",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "missing",
+              "stale",
+              "outside",
+              "terms",
+              "rules",
+              "posted",
+              "calculated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work"
+          },
+          "work_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Version"
+          }
+        },
+        "required": [
+          "month",
+          "start",
+          "end",
+          "closed",
+          "status",
+          "amount_irr",
+          "work_version",
+          "work"
+        ],
+        "title": "CalculationMonth",
         "type": "object"
       },
       "CalculationOut": {
@@ -12162,6 +12278,158 @@
           "version"
         ],
         "title": "EffectivePriceOut",
+        "type": "object"
+      },
+      "EntitlementOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approved_irr": {
+            "title": "Approved Irr",
+            "type": "string"
+          },
+          "balance_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Irr"
+          },
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "employee_id": {
+            "format": "uuid",
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "salary",
+              "holiday",
+              "severance",
+              "leave"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CalculationMonth"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnnualRules"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Irr"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          },
+          "year_days": {
+            "title": "Year Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "company_id",
+          "employee_id",
+          "year",
+          "month",
+          "kind",
+          "policy",
+          "rules",
+          "year_days",
+          "rows",
+          "details",
+          "complete",
+          "total_irr",
+          "approved_irr",
+          "balance_irr",
+          "locked",
+          "digest"
+        ],
+        "title": "EntitlementOut",
         "type": "object"
       },
       "Entry": {
@@ -28883,6 +29151,84 @@
           "record_id"
         ],
         "title": "Run",
+        "type": "object"
+      },
+      "SaleRow": {
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "proceeds_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proceeds Irr"
+          },
+          "retired_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired On"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "posted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "asset_id",
+          "branch_id",
+          "code",
+          "name",
+          "retired_on",
+          "proceeds_irr",
+          "status"
+        ],
+        "title": "SaleRow",
         "type": "object"
       },
       "SalesDispatchEntryOut": {
@@ -49116,6 +49462,21 @@
           },
           {
             "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "opening",
+                "depreciation"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
@@ -49496,9 +49857,9 @@
         ]
       }
     },
-    "/api/companies/{company_id}/fixed-assets/reconciliation": {
+    "/api/companies/{company_id}/fixed-assets/sales": {
       "get": {
-        "operationId": "reconcile_api_companies__company_id__fixed_assets_reconciliation_get",
+        "operationId": "list_sales_api_companies__company_id__fixed_assets_sales_get",
         "parameters": [
           {
             "in": "path",
@@ -49512,12 +49873,35 @@
           },
           {
             "in": "query",
-            "name": "through_date",
-            "required": true,
+            "name": "available",
+            "required": false,
             "schema": {
-              "format": "date",
-              "title": "Through Date",
-              "type": "string"
+              "default": false,
+              "title": "Available",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],
@@ -49526,7 +49910,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssetReconciliation"
+                  "items": {
+                    "$ref": "#/components/schemas/SaleRow"
+                  },
+                  "title": "Response List Sales Api Companies  Company Id  Fixed Assets Sales Get",
+                  "type": "array"
                 }
               }
             },
@@ -49543,7 +49931,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Reconcile",
+        "summary": "List Sales",
         "tags": [
           "fixed assets"
         ]
@@ -60480,6 +60868,130 @@
         ]
       }
     },
+    "/api/companies/{company_id}/payroll/annual-rules/{year}": {
+      "get": {
+        "operationId": "get_annual_rules_api_companies__company_id__payroll_annual_rules__year__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AnnualRules"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Annual Rules Api Companies  Company Id  Payroll Annual Rules  Year  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Annual Rules",
+        "tags": [
+          "payroll"
+        ]
+      },
+      "put": {
+        "operationId": "save_annual_rules_api_companies__company_id__payroll_annual_rules__year__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnualRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnualRules"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Annual Rules",
+        "tags": [
+          "payroll"
+        ]
+      }
+    },
     "/api/companies/{company_id}/payroll/deduction-lists/{fiscal_year}/{fiscal_month}/{kind}": {
       "get": {
         "operationId": "list_history_api_companies__company_id__payroll_deduction_lists__fiscal_year___fiscal_month___kind__get",
@@ -61350,6 +61862,209 @@
           }
         },
         "summary": "Save Attendance",
+        "tags": [
+          "payroll"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/calculations/{year}/{kind}": {
+      "get": {
+        "operationId": "get_entitlement_api_companies__company_id__payroll_employees__employee_id__calculations__year___kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "salary",
+                "holiday",
+                "severance",
+                "leave"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 12,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Entitlement",
+        "tags": [
+          "payroll"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/calculations/{year}/{kind}/approve": {
+      "post": {
+        "operationId": "approve_entitlement_api_companies__company_id__payroll_employees__employee_id__calculations__year___kind__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "holiday",
+                "severance",
+                "leave"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 12,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BenefitApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Entitlement",
         "tags": [
           "payroll"
         ]
@@ -65984,6 +66699,23 @@
               "format": "uuid",
               "title": "Delivery Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],
@@ -76041,6 +76773,36 @@
             "schema": {
               "default": false,
               "title": "Services",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assets_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Assets Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_assets",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Exclude Assets",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "return_sources",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Return Sources",
               "type": "boolean"
             }
           },

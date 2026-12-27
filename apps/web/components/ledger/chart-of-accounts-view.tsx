@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { RowActions, type RowAction } from '@/components/ui/row-actions';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import { activityBatch } from './activity-batch';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
@@ -61,15 +62,20 @@ export function ChartOfAccountsView() {
     if (hasChart) accounts.reload();
   }
 
+  function activityLabel(account: ChartAccount) {
+    if (account.is_active) return canDelete ? 'بایگانی' : undefined;
+    return canEdit ? 'فعال‌سازی' : undefined;
+  }
+
   function actions(account: ChartAccount): RowAction[] {
-    const changeActivity = account.is_active ? canDelete : canEdit;
+    const changeActivity = activityLabel(account);
     return [
       ...(canEdit ? [{
         id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,
         onSelect: () => setEditor({ account }),
       }] : []),
       ...(changeActivity ? [{
-        id: 'activity', label: account.is_active ? 'بایگانی' : 'فعال‌سازی',
+        id: 'activity', label: changeActivity,
         icon: account.is_active ? <ArchiveIcon size={16} /> : <CheckCircleIcon size={16} />,
         destructive: account.is_active, onSelect: () => setActivity(account),
       }] : []),
@@ -117,7 +123,7 @@ export function ChartOfAccountsView() {
           <SkeletonRows rows={6} />
         ) : (
           <>
-            <Table key={companyId} emptyContent={<EmptyState
+            <Table key={companyId} onBatchComplete={reloadAccounts} emptyContent={<EmptyState
             icon={<TreeStructureIcon size={40} />}
             title="سرفصل حساب‌ها هنوز ساخته نشده است"
             action={
@@ -143,8 +149,12 @@ export function ChartOfAccountsView() {
               <tbody>
                 {(accounts.data ?? []).map((account) => {
                   const subsidiary = account.level === 'subsidiary';
+                  const change = activityLabel(account);
                   return (
-                    <TR key={account.id} treeNode={{ id: account.id, parentId: account.parent_id, label: `${account.title}، ${account.code}` }}>
+                    <TR key={account.id} batch={change && !failed ? activityBatch(
+                      account, `${account.title}، ${account.code}`, change,
+                      () => chartApi.activateAccount(companyId, account), subsidiary ? 2 : account.parent_id ? 1 : 0,
+                    ) : undefined} treeNode={{ id: account.id, parentId: account.parent_id, label: `${account.title}، ${account.code}` }}>
                       <TD>
                         <span dir="ltr" className="whitespace-nowrap font-mono tabular-nums">
                           {account.code}

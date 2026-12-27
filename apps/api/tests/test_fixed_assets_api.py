@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import asdict
+from datetime import date
+
+from didban.access import service
 from didban.company.jalali import new_year
-from didban.fixed_assets import schedule
+from didban.fixed_assets import reconciliation, schedule
+from didban.http.security import SESSION_COOKIE
+from didban.persistence.database import transaction
 from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import (
     _OPENING_DATE,
@@ -18,6 +25,14 @@ from tests.test_journals_api import (
 from tests.test_trade_documents_api import _reject
 
 __all__ = ["books"]
+
+
+def _reconcile(books: Books, on: str) -> dict:
+    with transaction(consistent_snapshot=True) as session:
+        actor = service.resolve_session(session, books.manager.cookies[SESSION_COOKIE])
+        assert actor is not None
+        access = service.load_access(session, actor, uuid.UUID(books.base.split("/")[-1]))
+        return asdict(reconciliation.reconciliation(session, access, date.fromisoformat(on)))
 
 
 def _category(books: Books) -> dict:
@@ -169,10 +184,7 @@ def test_asset_impairment_rebases_monthly_depreciation_and_reversal_caps_recover
     _post_impairment(books, assessments, recovered)
     assert [row["change_irr"] for row in _ok(manager.get(assessments))] == ["-2768", "3875"]
 
-    def reconciliation(on: str) -> dict:
-        return _ok(manager.get(f"{root}/reconciliation", params={"through_date": on}))
-
-    reconciled = reconciliation("2026-04-25")
+    reconciled = _reconcile(books, "2026-04-25")
     assert reconciled["differences"] == 0
     assert {line["control"]: line["ledger_irr"] for line in reconciled["accounts"]} == {
         "cost": "10000", "accumulated_depreciation": "2268", "impairment": "1107",
@@ -184,7 +196,8 @@ def test_asset_impairment_rebases_monthly_depreciation_and_reversal_caps_recover
     }))
     assert drafted["loss_irr"] == "5275"
     _ok(manager.post(f"{retirement}/post", json=_approval(drafted)))
-    report = reconciliation("2026-05-02")
+    report = _reconcile(books, "2026-05-02")
+    assert _ok(manager.get(root, params={"scope": "depreciation"})) == []
     assert report["differences"] == 0
     assert all(row["ledger_irr"] == "0" for row in report["accounts"])
 
@@ -197,13 +210,24 @@ def test_fixed_asset_cash_sale_derecognizes_cost_and_posts_the_realized_gain(boo
         category, _source(books, "asset sold for cash"),
     )))
     path = f"{base}/fixed-assets/{asset['id']}/retirement"
+    sales = f"{base}/fixed-assets/sales"
+    assert _ok(client.get(sales)) == []
+    assert [row["asset_id"] for row in _ok(client.get(sales, params={"available": True}))] == [
+        asset["id"]
+    ]
     draft = _ok(client.put(path, json={
         "version": None, "retired_on": "2026-04-20", "reason": "Asset sold",
         "evidence": "Reviewed sale agreement and receipt", "proceeds_irr": "13000",
         "instrument_kind": "cash_box", "instrument_id": books.cash_box_id,
     }))
+    [sale] = _ok(client.get(sales))
+    assert (sale["asset_id"], sale["status"], sale["proceeds_irr"]) == (
+        asset["id"], "draft", "13000",
+    )
+    assert _ok(client.get(sales, params={"available": True})) == []
     approval = _approval(draft)
     posted = _ok(client.post(f"{path}/post", json=approval))
+    assert _ok(client.get(sales)) == [{**sale, "status": "posted"}]
     assert _ok(client.post(f"{path}/post", json=approval)) == posted
     assert (posted["proceeds_irr"], posted["gain_irr"], posted["loss_irr"]) == (
         "13000", "3000", "0",
@@ -245,7 +269,10 @@ def test_depreciation_starts_at_commissioning_and_posts_exactly_once(books: Book
     month_one = f"{path}/depreciation/{_PERIOD}/1"
     month_two = f"{path}/depreciation/{_PERIOD}/2"
     assert manager.get(f"{month_one}/preview").status_code == 422
+    assert _ok(manager.get(root, params={"scope": "depreciation"})) == []
     _commission(books, path, "2026-04-11", 14)
+    assert _ok(manager.get(root, params={"scope": "depreciation"})) == [asset]
+    assert _ok(manager.get(root, params={"scope": "opening"})) == []
     quote = _ok(manager.get(f"{month_one}/preview"))
     assert quote["period_end"] == "2026-04-20"
     assert quote["depreciation_irr"] == "6429"
@@ -271,14 +298,14 @@ def test_depreciation_starts_at_commissioning_and_posts_exactly_once(books: Book
     assert (carrying["accumulated_irr"], carrying["carrying_irr"]) == ("9000", "1000")
     previous = _ok(manager.get(path, params={"as_of": "2026-04-19"}))
     assert previous["carrying_irr"] == "10000"
-    report = _ok(manager.get(f"{root}/reconciliation", params={"through_date": "2026-05-22"}))
+    report = _reconcile(books, "2026-05-22")
     assert report["differences"] == 0
     assert {row["control"]: row["ledger_irr"] for row in report["accounts"]} == {
         "cost": "10000",
         "accumulated_depreciation": "9000",
     }
     _source(books, "equipment left out of register")
-    diff = _ok(manager.get(f"{root}/reconciliation", params={"through_date": "2026-05-22"}))
+    diff = _reconcile(books, "2026-05-22")
     assert diff["differences"] == 1
     assert diff["accounts"][0]["difference_irr"] == "-10000"
     assert (
@@ -312,6 +339,7 @@ def test_opening_cost_and_accumulated_lines_can_be_allocated_without_reposting(
     )
     asset = _created(manager.post(root, json=body))
     path = f"{root}/{asset['id']}"
+    assert _ok(manager.get(root, params={"scope": "opening"})) == [asset]
     opening = _ok(manager.get(path, params={"as_of": _OPENING_DATE}))
     assert (opening["accumulated_irr"], opening["carrying_irr"]) == ("2000", "8000")
     _commission(books, path, "2025-04-01", 100)
@@ -386,7 +414,7 @@ def test_retirement_without_proceeds_closes_the_register_and_stops_depreciation(
     assert (
         manager.put(f"{path}/depreciation/{_PERIOD}/2", json={"version": None}).status_code == 409
     )
-    report = _ok(manager.get(f"{root}/reconciliation", params={"through_date": "2026-04-20"}))
+    report = _reconcile(books, "2026-04-20")
     assert report["differences"] == 0
     assert all(row["ledger_irr"] == "0" for row in report["accounts"])
 

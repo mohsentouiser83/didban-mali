@@ -114,6 +114,7 @@ def create_app() -> FastAPI:
         messenger_routes.router,
         payroll_deduction_routes.router,
         payroll_routes.router,
+        payroll_routes.rules_router,
         payroll_routes.remittance_router,
         *journal_routes.ROUTERS,
         invoice_intake_routes.router,

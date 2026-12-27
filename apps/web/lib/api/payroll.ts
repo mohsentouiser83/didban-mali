@@ -46,6 +46,23 @@ export type PayrollCalculation = {
   bases:{tax:string;insurance:string};
   breakdown:Pick<Components,'base_wage_irr'|'benefits_irr'|'overtime_irr'>[];
 };
+export type AnnualRules = {
+  version:number; minimum_daily_irr:string; annual_leave_days:number; severance_days:number;
+  overtime_bps:number; include_fixed_benefits:boolean; evidence:string;
+};
+export type CalculationKind = 'salary'|'holiday'|'severance'|'leave';
+export type CalculationMonth = {
+  month:number; start:string; end:string; work_version:number|null; work:WorkSnapshot|null;
+  status:'missing'|'stale'|'outside'|'terms'|'rules'|'posted'|'calculated';
+  amount_irr:string|null; approved_irr:string|null; journal_version:number|null;
+};
+export type Entitlement = {
+  year:number; month:number|null; kind:CalculationKind; rules:AnnualRules|null;
+  rows:CalculationMonth[]; year_days:number; complete:boolean; locked:boolean;
+  details: {paid_days:number; daily_wage:string; leave_days:string; exact_irr:string}|Record<string,never>;
+  total_irr:string|null; approved_irr:string; balance_irr:string|null;
+  digest:string; approved_at:string|null;
+};
 export type Payslip = { id:string; employee_id:string; fiscal_year:number; fiscal_month:number; journal:Journal; evidence:{ amounts:Components & {gross_irr:string;net_irr:string}; attendance_evidence:string; rates_evidence:string; payment_due_date:string|null; termination?:Termination; calculation?:PayrollCalculation } };
 export type PaymentInput = { payment_date:string; instrument_kind:'bank_account'|'cash_box'; instrument_id:string; amount_irr:string; reference:string; evidence:string };
 export type Payment = PaymentInput & { id:string; slip_id:string; journal:Journal };
@@ -58,11 +75,24 @@ const root = (id:string) => `/api/companies/${id}/payroll`;
 const employee = (id:string,person:string) => `${root(id)}/employees/${person}`;
 const slip = (id:string,person:string,year:number,month:number) => `${employee(id,person)}/payslips/${year}/${month}`;
 const monthly = (id:string,person:string,year:number,month:number) => `${employee(id,person)}/monthly-work/${year}/${month}`;
+const calculation = (id:string,person:string,year:number,kind:CalculationKind) =>
+  `${employee(id,person)}/calculations/${year}/${kind}`;
+const monthQuery = (month:number|null) => month ? `?month=${month}` : '';
 const deductions = (id:string) => `${root(id)}/deduction-lists`;
 const scope = (id:string,year:number,month:number,kind:DeductionKind) => `${deductions(id)}/${year}/${month}/${kind}`;
 const branchQuery = (branch:string) => branch ? `?branch_id=${encodeURIComponent(branch)}` : '';
 const approval = (journal:Journal) => ({version:journal.version,digest:journal.digest});
 export const payrollApi = {
+  annualRules:(id:string,year:number,signal?:AbortSignal)=>
+    apiRequest<AnnualRules|null>(`${root(id)}/annual-rules/${year}`,{signal}),
+  saveAnnualRules:(id:string,year:number,body:AnnualRules)=>
+    apiRequest<AnnualRules>(`${root(id)}/annual-rules/${year}`,{method:'PUT',body}),
+  calculation:(id:string,person:string,year:number,kind:CalculationKind,month:number|null,signal:AbortSignal)=>
+    apiRequest<Entitlement>(calculation(id,person,year,kind)+monthQuery(month),{signal}),
+  approveCalculation:(id:string,person:string,review:Entitlement)=>
+    apiRequest<Entitlement>(calculation(id,person,review.year,review.kind)+'/approve'+monthQuery(review.month),{
+      method:'POST',body:{digest:review.digest},
+    }),
   agreements:(id:string,person:string,signal?:AbortSignal)=>apiRequest<Agreement[]>(`${employee(id,person)}/agreements?limit=500`,{signal}),
   saveAgreement:(id:string,person:string,body:AgreementInput)=>apiRequest<Agreement>(`${employee(id,person)}/agreements`,{method:'POST',body}),
   attendance:(id:string,person:string,start:string,end:string,signal?:AbortSignal)=>apiRequest<Attendance[]>(`${employee(id,person)}/attendance?${new URLSearchParams({start_date:start,end_date:end,limit:'500'})}`,{signal}),

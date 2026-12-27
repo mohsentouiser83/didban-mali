@@ -65,6 +65,8 @@ def _assert_registered_sale_return(
 ) -> None:
     assert posted == duplicate
     register = f"{books.base}/trade/sale/invoice-register"
+    [source] = _ok(books.manager.get(register, params={"return_sources": True}))
+    assert source["invoice_id"] == invoice_id
     [registered] = _ok(books.manager.get(register, params={"returns": True}))
     assert registered["id"] == posted["id"] and registered["amount_irr"] == "200"
     assert _ok(books.manager.get(register))[0]["invoice_id"] == invoice_id

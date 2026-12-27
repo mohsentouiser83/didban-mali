@@ -323,7 +323,11 @@ def test_delivery_uses_fixed_capture_and_scheduled_revocation(books):  # noqa: F
                 },
             )
         )
-        assert _ok(manager.post(f"{path}/{later['id']}/revoke"))["revoked"] is True
+        revoke_path = f"{path}/{later['id']}/revoke"
+        assert manager.post(revoke_path, params={"version": later["provider_version"] + 1}).status_code == 409
+        assert not _ok(manager.get(f"{path}/{later['id']}"))["revoked"]
+        assert _ok(manager.post(revoke_path, params={"version": later["provider_version"]}))["revoked"] is True
+        assert _ok(manager.post(revoke_path))["revoked"] is True
         assert run_once(100) == 0
     assert len(recorder.messages) == 1
     automation = f"{books.base}/finance-automation"

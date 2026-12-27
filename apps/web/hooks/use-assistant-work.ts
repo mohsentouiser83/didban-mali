@@ -10,7 +10,9 @@ export function useAssistantWork(startOnDashboard: boolean) {
   const query = useSearchParams();
   const location = path + '?' + query.toString();
   const home = path === '/companies/' + company.company_id;
-  const showChat = query.get('assistant') === 'full' || query.has('assistant_thread') || (home && !startOnDashboard);
+  const requestedPanel = query.get('assistant');
+  const showChat = requestedPanel === 'full' || query.has('assistant_thread') ||
+    (home && requestedPanel !== 'work' && !startOnDashboard);
   const [lastLocation, setLocation] = useState(location);
   const [panel, setPanel] = useState<'chat' | 'work'>(showChat ? 'chat' : 'work');
   if (lastLocation !== location) {

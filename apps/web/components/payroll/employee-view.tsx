@@ -29,6 +29,7 @@ import { AgreementDialog,AttendanceDialog } from './personnel-forms';
 import { attendanceLabels,wageLabels } from './payroll-shared';
 import { useEmployeePayroll } from '@/hooks/use-employee-payroll';
 import { MonthlyPanel } from './monthly-panel';
+import { CalculationsPanel } from './calculations-panel';
 import { PayslipPanel } from './payslip-panel';
 import { StaffLoansPanel } from './staff-loan-view';
 
@@ -50,7 +51,7 @@ export function EmployeeView({employeeId}:{employeeId:string}){
     {people.loading?<SkeletonRows/>:people.error?<ErrorState message={errorMessage(people.error)} action={<Button onClick={people.reload}>تلاش مجدد</Button>}/>:!person?<ErrorState message="پرونده پرسنلی در دسترس نیست."/>:<>
     <Panel className="flex items-center gap-3"><dl><DetailField label="کد پرسنلی" icon={detailIcon('reference')}><bdi>{person.code}</bdi></DetailField></dl><Badge tone={person.is_active?'success':'neutral'}>{person.is_active?'فعال':'بایگانی'}</Badge></Panel>
     <SectionTabs label="پرونده پرسنلی" value={tab} onChange={setTab} sections={[
-      { value: "agreements", label: "قرارداد", content: <>
+      { value: "agreements", label: "قراردادها", content: <>
         <TableToolbarScope><Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>قرارداد‌های استخدام و اصلاحیه‌ها</PanelTitle>{person.is_active&&!agreements.loading&&!agreements.error&&can('employment_agreements',latest?'edit':'create')&&<Button icon={detailIcon('contract')} onClick={()=>setAgreementEditor(true)}>{latest?'ثبت اصلاحیه':'ثبت قرارداد'}</Button>}</div>
         {can('payroll','export') && !agreements.loading && !agreements.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/payroll/employees/${employeeId}/agreements`}/></TableExchange>}
         {agreements.loading?<SkeletonRows/>:agreements.error?<ErrorState message={errorMessage(agreements.error)} action={<Button onClick={agreements.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="نسخه‌های قرارداد" className="[&_table]:min-w-[580px]" emptyContent={<EmptyState icon={<UserIcon size={40}/>} title="قراردادی ثبت نشده است"/>}><THead><tr><TH>مرجع و نسخه</TH><TH>عنوان شغل</TH><TH>اعتبار</TH><TH>مزد پایه</TH></tr></THead><tbody>{agreements.data?.length ? agreements.data.map(row=><TR key={row.version} detail={() => setSelected(row)}><TD><TableDataButton onClick={()=>setSelected(row)}>{row.reference} · {toPersianDigits(String(row.version))}</TableDataButton></TD><TD>{row.job_title}</TD><TD>{formatDate(row.effective_from)} – {row.effective_through?formatDate(row.effective_through):'باز'}</TD><TD>{formatOrderAmount(row.base_wage_irr)} · {wageLabels[row.wage_basis]}</TD></TR>) : null}</tbody></Table>}
@@ -58,7 +59,10 @@ export function EmployeeView({employeeId}:{employeeId:string}){
       </> },
       { value: "monthly", label: "کارکرد ماهانه", content: payroll.canWork&&
         <MonthlyPanel key={`${payroll.period.numericYear}:${payroll.period.month}`} person={person}
-          {...payroll} onConfirmed={()=>setTab('payslip')}/> },
+          {...payroll}/> },
+      { value: "calculations", label: "محاسبات", content: payroll.canWork&&can('payslips','view')&&
+        <CalculationsPanel key={payroll.period.numericYear} person={person} {...payroll}
+          active={tab==='calculations'} onConfirmed={()=>setTab('payslip')}/> },
       { value: "attendance", label: "کارکرد روزانه", content: can('attendance','view')&&<>
         <TableToolbarScope><Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>کارکرد روزانه</PanelTitle>{person.is_active&&can('attendance','create')&&<Button onClick={()=>setAttendanceEditor({})}>ثبت کارکرد</Button>}</div>
         {from && through && <p className="text-sm text-muted">{formatDate(from)} تا {formatDate(through)}</p>}
@@ -66,7 +70,7 @@ export function EmployeeView({employeeId}:{employeeId:string}){
         {attendance.loading?<SkeletonRows/>:attendance.error?<ErrorState message={errorMessage(attendance.error)} action={<Button onClick={attendance.reload}>تلاش مجدد</Button>}/>:<Table caption="کارکرد روزانه" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState title="کارکردی در بازه انتخابی یافت نشد." />}><THead><tr><TH>تاریخ</TH>{Object.values(attendanceLabels).map(label=><TH key={label}>{label}</TH>)}<TH>مدرک</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{attendance.data?.length ? attendance.data.map(row=><TR key={row.work_date}><TD>{formatDate(row.work_date)}</TD>{Object.keys(attendanceLabels).map(key=><TD key={key}>{toPersianDigits(String(row[key as keyof typeof attendanceLabels]))}</TD>)}<TD>{row.evidence}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${formatDate(row.work_date)}`} actions={[...(person.is_active&&can('attendance','edit') ? [{ id: 'edit', label: "اصلاح", onSelect: ()=>setAttendanceEditor({row}) }] : [])]}/></TD></TR>) : null}</tbody></Table>}
         </Panel></TableToolbarScope>
       </> },
-      { value: "payslip", label: "حقوق", content: payroll.canReadSlip&&<>
+      { value: "payslip", label: "فیش حقوق", content: payroll.canReadSlip&&<>
         <PayslipPanel key={`${payroll.period.numericYear}:${payroll.period.month}`} person={person} agreements={agreements.data??[]} {...payroll}/>
       </> },
       { value: "loans", label: "وام و مساعده", content: <>

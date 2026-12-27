@@ -1,4 +1,5 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
+import type { RowBatch } from './table-selection';
 import type { RowStatistics } from './list-statistics';
 
 export type TableTreeNode = { id: string; parentId: string | null; label: string };
@@ -8,13 +9,16 @@ export type TableElement = ReactElement<{
   className?: string;
   colSpan?: number;
   rowSpan?: number;
-  value?: string;
+  value?: string | null;
   type?: string;
   treeNode?: TableTreeNode;
   statistics?: RowStatistics;
+  batch?: RowBatch;
   detail?: string | (() => void);
   'data-collapsed'?: boolean;
   'aria-hidden'?: boolean;
+  'aria-selected'?: boolean;
+  hidden?: boolean;
   inert?: boolean;
 }>;
 

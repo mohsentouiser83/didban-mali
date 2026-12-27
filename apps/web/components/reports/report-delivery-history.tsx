@@ -10,6 +10,7 @@ import { DetailField, FormMessage } from '@/components/ui/field';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { RowActions } from '@/components/ui/row-actions';
+import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
 import { errorMessage } from '@/lib/api/messages';
@@ -22,17 +23,42 @@ export function DeliveryState({ delivery }: { delivery: Delivery }) {
   return <div className="space-y-1"><Badge tone={state.tone}>{state.label}</Badge>{delivery.provider_reason && !delivery.revoked ? <p className="max-w-xs text-sm text-muted">{deliveryReason(delivery.provider_reason)}</p> : null}</div>;
 }
 
-export function DeliveryHistory({ rows, onAction, onDetail }: { rows: Delivery[]; onDetail: (item: Delivery) => void; onAction: (item: Delivery, action: 'retry' | 'revoke') => void }) {
-  return <Table emptyContent={<EmptyState icon={<PaperPlaneTiltIcon size={40} />} title="درخواستی برای این نسخه ثبت نشده است" />} stickyFirstColumn caption="تاریخچهٔ تحویل این نسخه"><THead><tr><TH>گیرنده</TH><TH>کانال</TH><TH>زمان برنامه‌ریزی‌شده</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>
-    {rows.map((row) => <TR key={row.id} detail={() => onDetail(row)}><TD className="min-w-32">{row.recipient_name ?? 'گیرندهٔ خارج از دسترس'}</TD><TD>{channelLabels[row.channel]}</TD><TD className="whitespace-nowrap"><time dateTime={row.scheduled_for}>{formatDateTime(row.scheduled_for)}</time></TD><TD><DeliveryState delivery={row} /></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.recipient_name??'گیرنده'}، ${formatDateTime(row.scheduled_for)}`} actions={[...(canRetryDelivery(row) ? [{ id: 'retry', label: "تلاش مجدد", onSelect: () => onAction(row, 'retry') }] : []), ...(canRevokeDelivery(row) ? [{ id: 'revoke', label: "لغو ارسال", onSelect: () => onAction(row, 'revoke'), destructive: true }] : []), { id: 'details', label: "جزئیات", onSelect: () => onDetail(row) }]}/></TD></TR>)}
+export function DeliveryHistory({ rows, onAction, onDetail, reload }: { reload: () => void; rows: Delivery[]; onDetail: (item: Delivery) => void; onAction: (item: Delivery, action: 'retry' | 'revoke') => void }) {
+  const { company, can } = useCompany();
+  const id = company.company_id;
+  const allowed = can('report_deliveries', 'export');
+  return <Table onBatchComplete={reload} emptyContent={<EmptyState icon={<PaperPlaneTiltIcon size={40} />} title="درخواستی برای این نسخه ثبت نشده است" />} stickyFirstColumn caption="تاریخچهٔ تحویل این نسخه"><THead><tr><TH>گیرنده</TH><TH>کانال</TH><TH>زمان برنامه‌ریزی‌شده</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>
+    {rows.map((row) => <TR key={row.id} detail={() => onDetail(row)} batch={{
+      label: `${row.recipient_name ?? 'گیرنده'}، ${channelLabels[row.channel]}، ${formatDateTime(row.scheduled_for)}`,
+      version: row.provider_version,
+      actions: [
+        ...(allowed && canRetryDelivery(row) ? [{
+          id: 'retry', label: 'تلاش مجدد برای ارسال', description: 'همان درخواست‌ها و نسخه‌ها دوباره در صف اجرا قرار می‌گیرند.',
+          run: () => reportDeliveryApi.retry(id, row),
+        }] : []),
+        ...(allowed && canRevokeDelivery(row) ? [{
+          id: 'revoke', label: 'لغو ارسال', destructive: true, description: 'درخواست‌هایی که ارسالشان آغاز نشده است لغو می‌شوند.',
+          run: () => reportDeliveryApi.revoke(id, row),
+        }] : []),
+      ],
+    }}><TD className="min-w-32">{row.recipient_name ?? 'گیرندهٔ خارج از دسترس'}</TD><TD>{channelLabels[row.channel]}</TD><TD className="whitespace-nowrap"><time dateTime={row.scheduled_for}>{formatDateTime(row.scheduled_for)}</time></TD><TD><DeliveryState delivery={row} /></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.recipient_name??'گیرنده'}، ${formatDateTime(row.scheduled_for)}`} actions={[...(canRetryDelivery(row) ? [{ id: 'retry', label: "تلاش مجدد", onSelect: () => onAction(row, 'retry') }] : []), ...(canRevokeDelivery(row) ? [{ id: 'revoke', label: "لغو ارسال", onSelect: () => onAction(row, 'revoke'), destructive: true }] : []), { id: 'details', label: "جزئیات", onSelect: () => onDetail(row) }]}/></TD></TR>)}
   </tbody></Table>;
 }
 
-export function DeliverySchedules({ rows, recipients, canCancel, onCancel, onHistory }: {
+export function DeliverySchedules({ rows, recipients, canCancel, onCancel, onHistory, reload }: {
+  reload: () => void;
   rows: DeliverySchedule[]; recipients: DeliveryRecipient[]; canCancel: boolean; onCancel: (item: DeliverySchedule) => void; onHistory: (item: DeliverySchedule) => void;
 }) {
-  return <Table emptyContent={<EmptyState icon={<CalendarBlankIcon size={40} />} title="برنامهٔ تکرار‌شونده‌ای ثبت نشده است" />} stickyFirstColumn caption="برنامه‌های تکرار‌شوندهٔ همین نسخه"><THead><tr><TH>گیرنده</TH><TH>کانال</TH><TH>شروع</TH><TH>تکرار</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>
-    {rows.map((row) => { const recipient = recipients.find((item) => item.membership_id === row.action.recipient_membership_id); return <TR key={row.id} detail={() => onHistory(row)}>
+  const { company } = useCompany();
+  return <Table onBatchComplete={reload} emptyContent={<EmptyState icon={<CalendarBlankIcon size={40} />} title="برنامهٔ تکرار‌شونده‌ای ثبت نشده است" />} stickyFirstColumn caption="برنامه‌های تکرار‌شوندهٔ همین نسخه"><THead><tr><TH>گیرنده</TH><TH>کانال</TH><TH>شروع</TH><TH>تکرار</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>
+    {rows.map((row) => { const recipient = recipients.find((item) => item.membership_id === row.action.recipient_membership_id); return <TR key={row.id} detail={() => onHistory(row)} batch={row.enabled && canCancel ? {
+      label: `${recipient ? recipientLabel(recipient) : 'گیرنده'}، ${channelLabels[row.action.channel]}، ${formatDateTime(row.first_run_at)}`,
+      version: row.version,
+      actions: [{
+        id: 'stop', label: 'توقف برنامهٔ ارسال', description: 'اجراهای آیندهٔ این برنامه‌ها متوقف می‌شوند.',
+        destructive: true, run: () => reportDeliveryApi.cancelSchedule(company.company_id, row),
+      }],
+    } : undefined}>
       <TD className="min-w-32">{recipient ? recipientLabel(recipient) : 'گیرندهٔ خارج از دسترس'}</TD><TD>{channelLabels[row.action.channel]}</TD><TD className="whitespace-nowrap">{formatDateTime(row.first_run_at)}</TD><TD className="whitespace-nowrap">{row.interval_days ? `هر ${toPersianDigits(String(row.interval_days))} روز` : 'یک بار'}</TD><TD><Badge tone={row.enabled ? 'success' : 'neutral'}>{row.enabled ? 'فعال' : 'متوقف‌شده'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${recipient?recipientLabel(recipient):'گیرنده'}، ${formatDateTime(row.first_run_at)}`} actions={[{ id: 'history', label: "تاریخچهٔ اجرا", onSelect: () => onHistory(row) }, ...(row.enabled && canCancel ? [{ id: 'stop', label: "توقف برنامه", onSelect: () => onCancel(row), destructive: true }] : [])]}/></TD>
     </TR>; })}
   </tbody></Table>;
